@@ -11,14 +11,17 @@ use PHPUnit\Framework\TestCase;
 use PhrameCms\Core\Security\ActorType;
 use PhrameCms\Database\Contract\ConnectionInterface;
 use PhrameCms\Database\Contract\SchemaBuilderInterface;
+use PhrameCms\Database\Contract\SchemaInstallerInterface;
 use PhrameCms\Database\Driver\DbalConnection;
 use PhrameCms\Database\Driver\InMemoryConnection;
 use PhrameCms\Database\Schema\ColumnType;
+use PhrameCms\Database\Schema\SchemaInstallRunner;
 use PhrameCms\Database\Schema\TableBlueprint;
 use PhrameCms\Proposal\Exception\ProposalException;
 use PhrameCms\Proposal\Model\Proposal;
 use PhrameCms\Proposal\Model\ProposalQuery;
 use PhrameCms\Proposal\Model\ProposalStatus;
+use PhrameCms\Proposal\ProposalModule;
 use PhrameCms\Proposal\Storage\DatabaseProposalRepository;
 use PhrameCms\Proposal\Storage\ProposalSchemaInstaller;
 
@@ -46,6 +49,9 @@ final class DatabaseProposalRepositoryTest extends TestCase
         $installer = new ProposalSchemaInstaller($connection);
 
         self::assertSame(ProposalSchemaInstaller::TABLE_PROPOSALS, $installer->tableName());
+        self::assertInstanceOf(SchemaInstallerInterface::class, $installer);
+        self::assertSame(ProposalModule::NAME, $installer->name());
+        self::assertSame([ProposalSchemaInstaller::TABLE_PROPOSALS], $installer->tables());
         self::assertFalse($installer->isInstalled());
 
         $installer->ensureSchema();
@@ -65,6 +71,55 @@ final class DatabaseProposalRepositoryTest extends TestCase
         $this->expectException(ProposalException::class);
 
         new ProposalSchemaInstaller(new InMemoryConnection(), null, 'invalid-table-name');
+    }
+
+    /**
+     * @param callable(): ConnectionInterface $connectionFactory
+     */
+    #[DataProvider('connectionProvider')]
+    public function testSchemaInstallerSupportsCustomTableNameAndRunsIdempotentlyViaRunner(callable $connectionFactory): void
+    {
+        $connection = $connectionFactory();
+        $installer = new ProposalSchemaInstaller($connection, null, 'custom_proposals');
+
+        self::assertSame(ProposalModule::NAME, $installer->name());
+        self::assertSame('custom_proposals', $installer->tableName());
+        self::assertSame(['custom_proposals'], $installer->tables());
+
+        $runner = new SchemaInstallRunner([$installer]);
+
+        self::assertSame(
+            [
+                ProposalModule::NAME => [
+                    'name' => ProposalModule::NAME,
+                    'installed' => false,
+                    'tables' => ['custom_proposals'],
+                ],
+            ],
+            $runner->status(),
+        );
+
+        $firstReport = $runner->installAll();
+        self::assertSame([ProposalModule::NAME], $firstReport->installers);
+        self::assertSame(['custom_proposals'], $firstReport->tables);
+        self::assertSame([ProposalModule::NAME => ['custom_proposals']], $firstReport->tablesByInstaller);
+        self::assertTrue($installer->isInstalled());
+        self::assertTrue($connection->schema()->hasTable('custom_proposals'));
+
+        self::assertSame(
+            [
+                ProposalModule::NAME => [
+                    'name' => ProposalModule::NAME,
+                    'installed' => true,
+                    'tables' => ['custom_proposals'],
+                ],
+            ],
+            $runner->status(),
+        );
+
+        $secondReport = $runner->installAll();
+        self::assertSame($firstReport->toArray(), $secondReport->toArray());
+        self::assertTrue($installer->isInstalled());
     }
 
     public function testSchemaInstallerDefinesExpectedColumnsPrimaryKeyAndIndexes(): void

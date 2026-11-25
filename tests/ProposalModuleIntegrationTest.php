@@ -6,6 +6,7 @@ namespace PhrameCms\Proposal\Tests;
 
 use PhrameCms\Config\ConfigManager;
 use PhrameCms\Config\ConfigModule;
+use PhrameCms\Core\Container\ContainerBuilder;
 use PhrameCms\Core\Contract\ContainerBuilderInterface;
 use PhrameCms\Core\Contract\ModuleInterface;
 use PhrameCms\Core\Contract\OperationInterface;
@@ -20,7 +21,9 @@ use PhrameCms\Core\Operation\OperationRegistry;
 use PhrameCms\Core\Operation\OperationRequest;
 use PhrameCms\Core\Operation\OperationResult;
 use PhrameCms\Core\Security\ActorType;
+use PhrameCms\Database\Contract\SchemaInstallerInterface;
 use PhrameCms\Database\DatabaseModule;
+use PhrameCms\Database\Schema\SchemaInstallRunner;
 use PhrameCms\Proposal\Contract\ProposalRepositoryInterface;
 use PhrameCms\Proposal\Exception\InvalidProposalStateException;
 use PhrameCms\Proposal\Exception\ProposalConflictException;
@@ -188,6 +191,73 @@ final class ProposalModuleIntegrationTest extends TestCase
         foreach (['proposal.create', 'proposal.list', 'proposal.get', 'proposal.approve', 'proposal.reject', 'proposal.cancel'] as $name) {
             self::assertTrue($registry->has($name), sprintf('Operation "%s" should be registered.', $name));
         }
+
+        $runner = $container->get(SchemaInstallRunner::class);
+        self::assertInstanceOf(SchemaInstallRunner::class, $runner);
+        $status = $runner->status();
+        self::assertArrayHasKey(ProposalModule::NAME, $status);
+        self::assertSame(
+            [
+                'name' => ProposalModule::NAME,
+                'installed' => true,
+                'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
+            ],
+            $status[ProposalModule::NAME],
+        );
+
+        $report = $runner->installAll();
+        self::assertContains(ProposalModule::NAME, $report->installers);
+        self::assertContains(ProposalSchemaInstaller::TABLE_PROPOSALS, $report->tables);
+        self::assertSame([ProposalSchemaInstaller::TABLE_PROPOSALS], $report->tablesByInstaller[ProposalModule::NAME] ?? null);
+    }
+
+    public function testProposalSchemaInstallerIsAutoDiscoveredAndIdempotentlyInstalledBySchemaInstallRunner(): void
+    {
+        $builder = new ContainerBuilder();
+        (new DatabaseModule('memory'))->register($builder);
+        (new ProposalModule())->register($builder);
+        $container = $builder->build();
+
+        $taggedInstallers = $container->tagged(SchemaInstallerInterface::SERVICE_TAG);
+        self::assertCount(1, $taggedInstallers);
+        self::assertInstanceOf(ProposalSchemaInstaller::class, $taggedInstallers[0]);
+
+        $runner = $container->get(SchemaInstallRunner::class);
+        self::assertInstanceOf(SchemaInstallRunner::class, $runner);
+
+        self::assertSame(
+            [
+                ProposalModule::NAME => [
+                    'name' => ProposalModule::NAME,
+                    'installed' => false,
+                    'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
+                ],
+            ],
+            $runner->status(),
+        );
+
+        $firstReport = $runner->installAll();
+        self::assertSame([ProposalModule::NAME], $firstReport->installers);
+        self::assertSame([ProposalSchemaInstaller::TABLE_PROPOSALS], $firstReport->tables);
+        self::assertSame(
+            [ProposalModule::NAME => [ProposalSchemaInstaller::TABLE_PROPOSALS]],
+            $firstReport->tablesByInstaller,
+        );
+        self::assertSame(
+            [
+                ProposalModule::NAME => [
+                    'name' => ProposalModule::NAME,
+                    'installed' => true,
+                    'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
+                ],
+            ],
+            $runner->status(),
+        );
+
+        // Re-running installAll() must be idempotent.
+        $secondReport = $runner->installAll();
+        self::assertSame($firstReport->toArray(), $secondReport->toArray());
+        self::assertTrue($taggedInstallers[0]->isInstalled());
     }
 
     public function testProposeOnlyAgentCanProposeAllowedConfigButIsDeniedDirectLiveWriteAndUnauthorizedTargets(): void

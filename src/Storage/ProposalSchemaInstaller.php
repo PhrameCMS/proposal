@@ -6,13 +6,15 @@ namespace PhrameCms\Proposal\Storage;
 
 use PhrameCms\Database\Contract\ConnectionInterface;
 use PhrameCms\Database\Contract\SchemaBuilderInterface;
+use PhrameCms\Database\Contract\SchemaInstallerInterface;
 use PhrameCms\Database\Exception\SchemaException;
 use PhrameCms\Database\Schema\ColumnType;
 use PhrameCms\Database\Schema\IdentifierValidator;
 use PhrameCms\Database\Schema\TableBlueprint;
 use PhrameCms\Proposal\Exception\ProposalException;
+use PhrameCms\Proposal\ProposalModule;
 
-final class ProposalSchemaInstaller
+final class ProposalSchemaInstaller implements SchemaInstallerInterface
 {
     public const string TABLE_PROPOSALS = 'phrame_proposals';
 
@@ -35,6 +37,19 @@ final class ProposalSchemaInstaller
         }
 
         $this->schema = $schema ?? $connection->schema();
+    }
+
+    public function name(): string
+    {
+        return ProposalModule::NAME;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function tables(): array
+    {
+        return [$this->tableName];
     }
 
     public function tableName(): string

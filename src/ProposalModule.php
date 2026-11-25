@@ -11,6 +11,7 @@ use PhrameCms\Core\Contract\PolicyEnforcerInterface;
 use PhrameCms\Core\Operation\OperationBus;
 use PhrameCms\Core\Operation\OperationRegistry;
 use PhrameCms\Database\Contract\ConnectionInterface;
+use PhrameCms\Database\Contract\SchemaInstallerInterface;
 use PhrameCms\Database\DatabaseModule;
 use PhrameCms\Proposal\Contract\ProposalRepositoryInterface;
 use PhrameCms\Proposal\Exception\ProposalException;
@@ -49,6 +50,7 @@ final readonly class ProposalModule implements ModuleInterface
             static fn(ContainerInterface $container): ProposalSchemaInstaller => new ProposalSchemaInstaller(
                 self::resolveTypedService($container, ConnectionInterface::class),
             ),
+            [SchemaInstallerInterface::SERVICE_TAG],
         );
 
         $builder->singleton(
