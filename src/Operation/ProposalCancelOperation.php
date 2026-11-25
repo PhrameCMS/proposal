@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PhrameCms\Proposal\Operation;
+
+use PhrameCms\Core\Clock\SystemClock;
+use PhrameCms\Core\Contract\OperationInterface;
+use PhrameCms\Core\Contract\PolicyEnforcerInterface;
+use PhrameCms\Core\Exception\AuthorizationException;
+use PhrameCms\Core\Operation\ExecutionContext;
+use PhrameCms\Core\Operation\OperationMetadata;
+use PhrameCms\Core\Operation\OperationResult;
+use PhrameCms\Proposal\Contract\ProposalRepositoryInterface;
+use PhrameCms\Proposal\Exception\InvalidProposalStateException;
+use PhrameCms\Proposal\Exception\ProposalNotFoundException;
+use PhrameCms\Proposal\Model\Proposal;
+use PhrameCms\Proposal\Model\ProposalStatus;
+use Psr\Clock\ClockInterface;
+
+final readonly class ProposalCancelOperation implements OperationInterface
+{
+    public const string NAME = 'proposal.cancel';
+
+    private ClockInterface $clock;
+
+    public function __construct(
+        private ProposalRepositoryInterface $repository,
+        private ?PolicyEnforcerInterface $policyEnforcer = null,
+        ?ClockInterface $clock = null,
+    ) {
+        $this->clock = $clock ?? new SystemClock();
+    }
+
+    public function metadata(): OperationMetadata
+    {
+        return new OperationMetadata(
+            name: self::NAME,
+            description: 'Cancel a pending change proposal by its original proposer or an authorized reviewer.',
+            inputSchema: [
+                'type' => 'object',
+                'required' => ['id'],
+                'properties' => [
+                    'id' => ProposalOperationSupport::idSchema(),
+                    'reason' => ['type' => 'string', 'maxLength' => ProposalOperationSupport::MAX_TEXT_LENGTH],
+                ],
+                'additionalProperties' => false,
+            ],
+            outputSchema: [
+                'type' => 'object',
+                'required' => ['proposal'],
+                'properties' => [
+                    'proposal' => ['type' => 'object'],
+                ],
+                'additionalProperties' => false,
+            ],
+            requiredPermissions: ['proposal.create'],
+            mutatesState: true,
+            supportsDryRun: false,
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    public function execute(array $input, ExecutionContext $context): OperationResult
+    {
+        $id = ProposalOperationSupport::requireNonEmptyString($input, 'id');
+        $cancelReason = ProposalOperationSupport::optionalString($input, 'reason', ProposalOperationSupport::MAX_TEXT_LENGTH);
+
+        $proposal = $this->repository->findById($id);
+        if ($proposal === null) {
+            throw ProposalNotFoundException::forId($id);
+        }
+
+        if ($proposal->proposedBy !== $context->actor->id()) {
+            $this->assertReviewerCanCancel($proposal, $input, $context);
+        }
+
+        if ($proposal->status !== ProposalStatus::Pending) {
+            throw InvalidProposalStateException::forStatus($proposal->id, $proposal->status, 'cancel');
+        }
+
+        $beforeArray = $proposal->toArray();
+        $now = $this->clock->now();
+
+        $cancelledProposal = new Proposal(
+            id: $proposal->id,
+            operation: $proposal->operation,
+            input: $proposal->input,
+            target: $proposal->target,
+            status: ProposalStatus::Cancelled,
+            diff: $proposal->diff,
+            beforeHash: $proposal->beforeHash,
+            afterHash: $proposal->afterHash,
+            reason: $proposal->reason,
+            proposedBy: $proposal->proposedBy,
+            proposedByType: $proposal->proposedByType,
+            onBehalfOf: $proposal->onBehalfOf,
+            reviewedBy: $context->actor->id(),
+            reviewNote: $cancelReason,
+            appliedCorrelationId: null,
+            createdAt: $proposal->createdAt,
+            updatedAt: $now,
+            reviewedAt: $now,
+        );
+
+        $this->repository->save($cancelledProposal);
+        $afterArray = $cancelledProposal->toArray();
+
+        return new OperationResult(
+            data: [
+                'proposal' => $afterArray,
+            ],
+            dryRun: false,
+            diff: [
+                'before' => $beforeArray,
+                'after' => $afterArray,
+            ],
+            target: 'proposal:' . $cancelledProposal->id,
+            beforeHash: ProposalOperationSupport::hashPayload($beforeArray),
+            afterHash: ProposalOperationSupport::hashPayload($afterArray),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     *
+     * @throws AuthorizationException
+     */
+    private function assertReviewerCanCancel(Proposal $proposal, array $input, ExecutionContext $context): void
+    {
+        if ($this->policyEnforcer === null) {
+            throw AuthorizationException::denied(
+                actorId: $context->actor->id(),
+                operation: self::NAME,
+                requiredPermissions: ['proposal.review'],
+                reason: 'Only the original proposer or an actor holding "proposal.review" may cancel a proposal.',
+            );
+        }
+
+        $this->policyEnforcer->assertAllowed(
+            actor: $context->actor,
+            operation: self::NAME,
+            requiredPermissions: ['proposal.review'],
+            context: [
+                'input' => $input,
+                'dryRun' => $context->dryRun,
+                'correlationId' => $context->correlationId,
+                'proposal_id' => $proposal->id,
+            ],
+        );
+    }
+}
