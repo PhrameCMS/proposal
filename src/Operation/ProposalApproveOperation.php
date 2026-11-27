@@ -20,6 +20,7 @@ use PhrameCms\Proposal\Exception\ProposalNotFoundException;
 use PhrameCms\Proposal\Model\Proposal;
 use PhrameCms\Proposal\Model\ProposalStatus;
 use Psr\Clock\ClockInterface;
+use Throwable;
 
 final readonly class ProposalApproveOperation implements OperationInterface
 {
@@ -147,19 +148,63 @@ final readonly class ProposalApproveOperation implements OperationInterface
             );
         }
 
-        $executionResult = $operationBus->execute(new OperationRequest(
+        $claimNow = $this->clock->now();
+        $claimedProposal = new Proposal(
+            id: $proposal->id,
             operation: $proposal->operation,
             input: $proposal->input,
-            context: new ExecutionContext(
-                actor: $context->actor,
-                correlationId: $context->correlationId,
-                dryRun: false,
-                idempotencyKey: null,
-                timestamp: $context->timestamp,
-            ),
-        ));
+            target: $proposal->target,
+            status: ProposalStatus::Approved,
+            diff: $proposal->diff,
+            beforeHash: $proposal->beforeHash,
+            afterHash: $proposal->afterHash,
+            reason: $proposal->reason,
+            proposedBy: $proposal->proposedBy,
+            proposedByType: $proposal->proposedByType,
+            onBehalfOf: $proposal->onBehalfOf,
+            reviewedBy: $context->actor->id(),
+            reviewNote: $reviewNote,
+            appliedCorrelationId: $context->correlationId,
+            createdAt: $proposal->createdAt,
+            updatedAt: $claimNow,
+            reviewedAt: $claimNow,
+        );
 
-        $now = $this->clock->now();
+        if (!$this->repository->transitionStatus($claimedProposal, ProposalStatus::Pending)) {
+            $latest = $this->repository->findById($id);
+            if ($latest !== null && $latest->status !== ProposalStatus::Pending) {
+                throw InvalidProposalStateException::forStatus($proposal->id, $latest->status, 'approve');
+            }
+
+            throw new InvalidProposalStateException(
+                message: sprintf('Cannot approve proposal "%s" because it was concurrently claimed or modified.', $proposal->id),
+                proposalId: $proposal->id,
+                currentStatus: $latest?->status,
+            );
+        }
+
+        try {
+            $executionResult = $operationBus->execute(new OperationRequest(
+                operation: $proposal->operation,
+                input: $proposal->input,
+                context: new ExecutionContext(
+                    actor: $context->actor,
+                    correlationId: $context->correlationId,
+                    dryRun: false,
+                    idempotencyKey: null,
+                    timestamp: $context->timestamp,
+                ),
+            ));
+        } catch (Throwable $e) {
+            try {
+                $this->repository->transitionStatus($proposal, ProposalStatus::Approved);
+            } catch (Throwable) {
+                // Best-effort rollback only; preserve the original live execution failure.
+            }
+
+            throw $e;
+        }
+
         $appliedDiff = $executionResult->diff !== null
             ? ProposalOperationSupport::normalizeObject($executionResult->diff)
             : $freshDiff;
@@ -181,8 +226,8 @@ final readonly class ProposalApproveOperation implements OperationInterface
             reviewNote: $reviewNote,
             appliedCorrelationId: $context->correlationId,
             createdAt: $proposal->createdAt,
-            updatedAt: $now,
-            reviewedAt: $now,
+            updatedAt: $this->clock->now(),
+            reviewedAt: $claimNow,
         );
 
         $this->repository->save($approvedProposal);

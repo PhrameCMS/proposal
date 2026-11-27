@@ -46,41 +46,7 @@ final class DatabaseProposalRepository implements ProposalRepositoryInterface
     public function save(Proposal $proposal): void
     {
         $this->schemaInstaller->ensureSchema();
-
-        try {
-            $inputJson = json_encode($proposal->input, JSON_THROW_ON_ERROR);
-            $diffJson = $proposal->diff !== null
-                ? json_encode($proposal->diff, JSON_THROW_ON_ERROR)
-                : null;
-        } catch (JsonException $e) {
-            throw new ProposalException(
-                sprintf('Failed to encode proposal "%s" payload as JSON: %s', $proposal->id, $e->getMessage()),
-                (int) $e->getCode(),
-                $e,
-            );
-        }
-
-        $payload = [
-            'operation' => $proposal->operation,
-            'input' => $inputJson,
-            'target' => $proposal->target,
-            'status' => $proposal->status->value,
-            'diff' => $diffJson,
-            'before_hash' => $proposal->beforeHash,
-            'after_hash' => $proposal->afterHash,
-            'reason' => $proposal->reason,
-            'proposed_by' => $proposal->proposedBy,
-            'proposed_by_type' => $proposal->proposedByType->value,
-            'on_behalf_of' => $proposal->onBehalfOf,
-            'reviewed_by' => $proposal->reviewedBy,
-            'review_note' => $proposal->reviewNote,
-            'applied_correlation_id' => $proposal->appliedCorrelationId,
-            'created_at' => self::formatDateTime($proposal->createdAt),
-            'updated_at' => self::formatDateTime($proposal->updatedAt),
-            'reviewed_at' => $proposal->reviewedAt !== null
-                ? self::formatDateTime($proposal->reviewedAt)
-                : null,
-        ];
+        $payload = $this->encodePayload($proposal);
 
         try {
             $this->connection->transactional(function (ConnectionInterface $connection) use ($proposal, $payload): void {
@@ -110,6 +76,35 @@ final class DatabaseProposalRepository implements ProposalRepositoryInterface
         } catch (Throwable $e) {
             throw new ProposalException($e->getMessage(), (int) $e->getCode(), $e);
         }
+    }
+
+    public function transitionStatus(Proposal $proposal, ProposalStatus $expectedStatus): bool
+    {
+        $this->schemaInstaller->ensureSchema();
+
+        if ($proposal->status === $expectedStatus) {
+            throw new ProposalException(sprintf(
+                'Cannot transition proposal "%s" to its current expected status "%s".',
+                $proposal->id,
+                $expectedStatus->value,
+            ));
+        }
+
+        $payload = $this->encodePayload($proposal);
+
+        try {
+            $affected = $this->connection->query()
+                ->table($this->tableName)
+                ->where('id', '=', $proposal->id)
+                ->andWhere('status', '=', $expectedStatus->value)
+                ->update($payload);
+        } catch (DatabaseException $e) {
+            throw new ProposalException($e->getMessage(), (int) $e->getCode(), $e);
+        } catch (Throwable $e) {
+            throw new ProposalException($e->getMessage(), (int) $e->getCode(), $e);
+        }
+
+        return $affected === 1;
     }
 
     public function findById(string $id): ?Proposal
@@ -225,6 +220,48 @@ final class DatabaseProposalRepository implements ProposalRepositoryInterface
         }
 
         return $counts;
+    }
+
+    /**
+     * @return array<string, string|null>
+     * @throws ProposalException
+     */
+    private function encodePayload(Proposal $proposal): array
+    {
+        try {
+            $inputJson = json_encode($proposal->input, JSON_THROW_ON_ERROR);
+            $diffJson = $proposal->diff !== null
+                ? json_encode($proposal->diff, JSON_THROW_ON_ERROR)
+                : null;
+        } catch (JsonException $e) {
+            throw new ProposalException(
+                sprintf('Failed to encode proposal "%s" payload as JSON: %s', $proposal->id, $e->getMessage()),
+                (int) $e->getCode(),
+                $e,
+            );
+        }
+
+        return [
+            'operation' => $proposal->operation,
+            'input' => $inputJson,
+            'target' => $proposal->target,
+            'status' => $proposal->status->value,
+            'diff' => $diffJson,
+            'before_hash' => $proposal->beforeHash,
+            'after_hash' => $proposal->afterHash,
+            'reason' => $proposal->reason,
+            'proposed_by' => $proposal->proposedBy,
+            'proposed_by_type' => $proposal->proposedByType->value,
+            'on_behalf_of' => $proposal->onBehalfOf,
+            'reviewed_by' => $proposal->reviewedBy,
+            'review_note' => $proposal->reviewNote,
+            'applied_correlation_id' => $proposal->appliedCorrelationId,
+            'created_at' => self::formatDateTime($proposal->createdAt),
+            'updated_at' => self::formatDateTime($proposal->updatedAt),
+            'reviewed_at' => $proposal->reviewedAt !== null
+                ? self::formatDateTime($proposal->reviewedAt)
+                : null,
+        ];
     }
 
     private function applyFilters(QueryBuilderInterface $builder, ProposalQuery $query): void

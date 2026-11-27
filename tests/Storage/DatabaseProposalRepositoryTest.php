@@ -666,6 +666,182 @@ final class DatabaseProposalRepositoryTest extends TestCase
     }
 
     /**
+     * @param callable(): ConnectionInterface $connectionFactory
+     */
+    #[DataProvider('connectionProvider')]
+    public function testTransitionStatusEnsuresSchemaAndReturnsFalseForMissingProposal(callable $connectionFactory): void
+    {
+        $connection = $connectionFactory();
+        $repository = new DatabaseProposalRepository($connection);
+
+        $approvedMissing = $this->makeProposal(
+            id: 'prop_missing_transition',
+            status: ProposalStatus::Approved,
+        );
+
+        self::assertFalse($repository->transitionStatus($approvedMissing, ProposalStatus::Pending));
+        self::assertTrue($connection->schema()->hasTable(ProposalSchemaInstaller::TABLE_PROPOSALS));
+        self::assertNull($repository->findById('prop_missing_transition'));
+    }
+
+    /**
+     * @param callable(): ConnectionInterface $connectionFactory
+     */
+    #[DataProvider('connectionProvider')]
+    public function testTransitionStatusClaimsPendingOnceAndRejectsSubsequentOrNonPendingCalls(callable $connectionFactory): void
+    {
+        $repository = new DatabaseProposalRepository($connectionFactory());
+
+        $pending = $this->makeProposal(
+            id: 'prop_atomic_1',
+            status: ProposalStatus::Pending,
+            createdAt: new DateTimeImmutable('2026-11-25T10:00:00.000000Z', new DateTimeZone('UTC')),
+        );
+        $rejected = $this->makeProposal(
+            id: 'prop_atomic_rejected',
+            status: ProposalStatus::Rejected,
+        );
+        $cancelled = $this->makeProposal(
+            id: 'prop_atomic_cancelled',
+            status: ProposalStatus::Cancelled,
+        );
+
+        $repository->save($pending);
+        $repository->save($rejected);
+        $repository->save($cancelled);
+
+        $firstClaimAt = new DateTimeImmutable('2026-11-25T10:05:00.000000Z', new DateTimeZone('UTC'));
+        $firstClaim = new Proposal(
+            id: $pending->id,
+            operation: $pending->operation,
+            input: $pending->input,
+            target: $pending->target,
+            status: ProposalStatus::Approved,
+            diff: $pending->diff,
+            beforeHash: $pending->beforeHash,
+            afterHash: $pending->afterHash,
+            reason: $pending->reason,
+            proposedBy: $pending->proposedBy,
+            proposedByType: $pending->proposedByType,
+            onBehalfOf: $pending->onBehalfOf,
+            reviewedBy: 'user_reviewer_1',
+            reviewNote: 'First claim wins',
+            appliedCorrelationId: 'corr_claim_1',
+            createdAt: $pending->createdAt,
+            updatedAt: $firstClaimAt,
+            reviewedAt: $firstClaimAt,
+        );
+
+        self::assertTrue($repository->transitionStatus($firstClaim, ProposalStatus::Pending));
+
+        $afterFirstClaim = $repository->findById($pending->id);
+        self::assertNotNull($afterFirstClaim);
+        self::assertSame(ProposalStatus::Approved, $afterFirstClaim->status);
+        self::assertSame('user_reviewer_1', $afterFirstClaim->reviewedBy);
+        self::assertSame('First claim wins', $afterFirstClaim->reviewNote);
+        self::assertSame('corr_claim_1', $afterFirstClaim->appliedCorrelationId);
+        self::assertNotNull($afterFirstClaim->reviewedAt);
+        self::assertSame('2026-11-25T10:05:00.000000Z', $afterFirstClaim->reviewedAt->format('Y-m-d\TH:i:s.u\Z'));
+
+        // A competing caller attempting the same Pending -> Approved transition must fail without overwriting the row.
+        $secondClaimAt = new DateTimeImmutable('2026-11-25T10:06:00.000000Z', new DateTimeZone('UTC'));
+        $secondClaim = new Proposal(
+            id: $pending->id,
+            operation: $pending->operation,
+            input: $pending->input,
+            target: 'corrupted:target',
+            status: ProposalStatus::Approved,
+            diff: ['corrupted' => true],
+            beforeHash: $pending->beforeHash,
+            afterHash: $pending->afterHash,
+            reason: $pending->reason,
+            proposedBy: $pending->proposedBy,
+            proposedByType: $pending->proposedByType,
+            onBehalfOf: $pending->onBehalfOf,
+            reviewedBy: 'user_reviewer_2',
+            reviewNote: 'Competing claim',
+            appliedCorrelationId: 'corr_claim_2',
+            createdAt: $pending->createdAt,
+            updatedAt: $secondClaimAt,
+            reviewedAt: $secondClaimAt,
+        );
+
+        self::assertFalse($repository->transitionStatus($secondClaim, ProposalStatus::Pending));
+
+        $afterSecondAttempt = $repository->findById($pending->id);
+        self::assertNotNull($afterSecondAttempt);
+        self::assertSame(ProposalStatus::Approved, $afterSecondAttempt->status);
+        self::assertSame('user_reviewer_1', $afterSecondAttempt->reviewedBy);
+        self::assertSame('First claim wins', $afterSecondAttempt->reviewNote);
+        self::assertSame('corr_claim_1', $afterSecondAttempt->appliedCorrelationId);
+        self::assertSame($pending->target, $afterSecondAttempt->target);
+        self::assertSame($pending->diff, $afterSecondAttempt->diff);
+
+        // Conditional rollback Approved -> Pending succeeds once and rejects a duplicate rollback.
+        self::assertTrue($repository->transitionStatus($pending, ProposalStatus::Approved));
+        $afterRollback = $repository->findById($pending->id);
+        self::assertNotNull($afterRollback);
+        self::assertSame(ProposalStatus::Pending, $afterRollback->status);
+        self::assertNull($afterRollback->reviewedBy);
+        self::assertNull($afterRollback->reviewNote);
+        self::assertNull($afterRollback->appliedCorrelationId);
+        self::assertNull($afterRollback->reviewedAt);
+
+        self::assertFalse($repository->transitionStatus($pending, ProposalStatus::Approved));
+
+        // Non-pending proposals cannot be claimed from Pending without corrupting their rows.
+        $claimRejected = $this->makeProposal(id: $rejected->id, status: ProposalStatus::Approved);
+        $claimCancelled = $this->makeProposal(id: $cancelled->id, status: ProposalStatus::Approved);
+        self::assertFalse($repository->transitionStatus($claimRejected, ProposalStatus::Pending));
+        self::assertFalse($repository->transitionStatus($claimCancelled, ProposalStatus::Pending));
+        self::assertSame(ProposalStatus::Rejected, $repository->findById($rejected->id)?->status);
+        self::assertSame(ProposalStatus::Cancelled, $repository->findById($cancelled->id)?->status);
+    }
+
+    public function testTransitionStatusRejectsSameExpectedStatusAndUnencodablePayload(): void
+    {
+        $repository = new DatabaseProposalRepository(new InMemoryConnection());
+
+        $pending = $this->makeProposal(id: 'prop_same_status', status: ProposalStatus::Pending);
+        $repository->save($pending);
+
+        try {
+            $repository->transitionStatus($pending, ProposalStatus::Pending);
+            self::fail('Expected ProposalException when transitioning to the same expected status.');
+        } catch (ProposalException $e) {
+            self::assertSame(
+                'Cannot transition proposal "prop_same_status" to its current expected status "pending".',
+                $e->getMessage(),
+            );
+        }
+
+        $badJsonProposal = new Proposal(
+            id: 'prop_bad_transition_json',
+            operation: 'config.set',
+            input: ['bad' => INF],
+            target: null,
+            status: ProposalStatus::Approved,
+            diff: null,
+            beforeHash: null,
+            afterHash: null,
+            reason: 'Invalid float',
+            proposedBy: 'agent_1',
+            proposedByType: ActorType::Agent,
+            onBehalfOf: null,
+            reviewedBy: null,
+            reviewNote: null,
+            appliedCorrelationId: null,
+            createdAt: new DateTimeImmutable('2026-11-25T10:00:00Z'),
+            updatedAt: new DateTimeImmutable('2026-11-25T10:00:00Z'),
+            reviewedAt: null,
+        );
+
+        $this->expectException(ProposalException::class);
+        $this->expectExceptionMessage('Failed to encode proposal "prop_bad_transition_json" payload as JSON');
+        $repository->transitionStatus($badJsonProposal, ProposalStatus::Pending);
+    }
+
+    /**
      * @param array<string, mixed>|null $diff
      */
     private function makeProposal(
