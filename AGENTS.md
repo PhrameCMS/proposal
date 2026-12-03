@@ -17,8 +17,8 @@
   - `proposal.approve` MUST verify `beforeHash` drift against a fresh `dryRun: true` check before applying live (throwing `ProposalConflictException` unless `force: true` is explicitly passed).
 - **No Unnecessary Cross-Module Coupling**: Runtime dependencies are strictly `phramecms/core` and `phramecms/database` (no runtime dependency on `entity`, `config`, `user`, `mcp`, or `admin`).
 
-## Dependencies (Early `0.x` Forgejo VCS)
-- `phramecms/core`, `phramecms/database` via `https://git.itsup.dk/PhrameCMS/*.git`
+## Dependencies (Early `0.x` GitHub VCS)
+- `phramecms/core`, `phramecms/database` via `https://github.com/PhrameCMS/*.git`
 - `phramecms/user` and `phramecms/config` may be used in `require-dev` for integration tests.
 
 ## Coding Standards
@@ -27,7 +27,7 @@
 - PHPStan level `max`, PER-CS (`php-cs-fixer`), PHPUnit 13, Infection mutation testing (`>= 70%` MSI).
 
 ## Workflow & Verification
-1. Pick issues with `status/ready` + zero open Forgejo dependencies.
+1. Pick issues with `status/ready` + zero open GitHub issue blockers.
 2. Flip to `status/in-progress`, branch `feat/issue-<id>-<slug>` (or `chore/...`), implement + tests.
 3. Run `composer check` before pushing.
 4. Open PR with `Closes #<id>`, flip issue to `status/in-review`. Human merge by default unless `agent/auto-merge` is set and CI is green.
