@@ -3,34 +3,16 @@
     "description": "AI-first Change Proposal Queue and Human Approval Workflow module for PhrameCMS.",
     "type": "library",
     "license": "MIT",
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/PhrameCMS/core.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/PhrameCMS/database.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/PhrameCMS/user.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/PhrameCMS/config.git"
-        }
-    ],
     "require": {
         "php": "^8.5",
-        "phramecms/core": "dev-main",
-        "phramecms/database": "dev-main"
+        "phramecms/core": "^0.1",
+        "phramecms/database": "^0.1"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
         "infection/infection": "^0.35.12",
-        "phramecms/config": "dev-main",
-        "phramecms/user": "dev-main",
+        "phramecms/config": "^0.1",
+        "phramecms/user": "^0.1",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^13.0",
         "spaze/phpstan-disallowed-calls": "^4.15"
@@ -43,6 +25,11 @@
     "autoload-dev": {
         "psr-4": {
             "PhrameCms\\Proposal\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.1.x-dev"
         }
     },
     "config": {
