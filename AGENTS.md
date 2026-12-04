@@ -17,8 +17,8 @@
   - `proposal.approve` MUST verify `beforeHash` drift against a fresh `dryRun: true` check before applying live (throwing `ProposalConflictException` unless `force: true` is explicitly passed).
 - **No Unnecessary Cross-Module Coupling**: Runtime dependencies are strictly `phramecms/core` and `phramecms/database` (no runtime dependency on `entity`, `config`, `user`, `mcp`, or `admin`).
 
-## Dependencies (Early `0.x` GitHub VCS)
-- `phramecms/core`, `phramecms/database` via `https://github.com/PhrameCMS/*.git`
+## Dependencies
+- `phramecms/core`, `phramecms/database` (`^0.1` via Packagist)
 - `phramecms/user` and `phramecms/config` may be used in `require-dev` for integration tests.
 
 ## Coding Standards
