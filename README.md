@@ -34,21 +34,24 @@ Register `ProposalModule` alongside `DatabaseModule` on the PhrameCMS `Kernel`:
 declare(strict_types=1);
 
 use PhrameCms\Core\Kernel;
-use PhrameCms\Core\Operation\OperationBus;
+use PhrameCms\Core\Operation\OperationRegistry;
 use PhrameCms\Database\DatabaseModule;
+use PhrameCms\Proposal\Contract\ProposalRepositoryInterface;
 use PhrameCms\Proposal\ProposalModule;
 
 $kernel = new Kernel([
-    new DatabaseModule('sqlite:///path/to/app.sqlite'),
+    new DatabaseModule('sqlite::memory:'),
     new ProposalModule(),
 ]);
 $kernel->boot();
 
-/** @var OperationBus $bus */
-$bus = $kernel->container()->get(OperationBus::class);
+$registry = $kernel->container()->get(OperationRegistry::class);
+$repository = $kernel->container()->get(ProposalRepositoryInterface::class);
 ```
 
 `ProposalModule::register()` registers `ProposalSchemaInstaller`, `DatabaseProposalRepository` (aliased to `ProposalRepositoryInterface`), and all six `proposal.*` operations (`OperationRegistry::OPERATION_TAG`). `ProposalModule::boot()` ensures the `phrame_proposals` schema is installed.
+
+> **Note**: Executing operations through `OperationBus` also requires a module that binds `PhrameCms\Core\Contract\PolicyEnforcerInterface` (such as `PhrameCms\User\UserModule`), because `Kernel` intentionally leaves policy enforcement unbound to fail closed by default.
 
 ## Architecture
 
