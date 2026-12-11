@@ -15,10 +15,10 @@
   - During `proposal.create` dry-run simulation, a `propose.<perm>` scope MAY ONLY be promoted to `<perm>` strictly while `dryRun === true`. It MUST NEVER be used for live execution, and an actor lacking both `<perm>` and `propose.<perm>` MUST be denied (`AuthorizationException`) before touching or leaking any `before` state!
   - `proposal.approve` MUST require `proposal.review` AND execute the target operation live as the approving actor through `OperationBus` — so the reviewer MUST hold the target operation's live permissions, and an agent with only `proposal.create` can NEVER self-approve.
   - `proposal.approve` MUST verify `beforeHash` drift against a fresh `dryRun: true` check before applying live (throwing `ProposalConflictException` unless `force: true` is explicitly passed).
-- **No Unnecessary Cross-Module Coupling**: Runtime dependencies are strictly `phramecms/core` and `phramecms/database` (no runtime dependency on `entity`, `config`, `user`, `mcp`, or `admin`).
+- **No Unnecessary Cross-Module Coupling**: Runtime dependencies are strictly `phramecms/core`, `phramecms/database`, `psr/clock`, and `psr/container` (no runtime dependency on `entity`, `config`, `user`, `mcp`, or `admin`).
 
 ## Dependencies
-- `phramecms/core`, `phramecms/database` (`^0.1` via Packagist)
+- `phramecms/core`, `phramecms/database` (`^0.2` via Packagist), `psr/clock` (`^1.0`), `psr/container` (`^2.0`)
 - `phramecms/user` and `phramecms/config` may be used in `require-dev` for integration tests.
 
 ## Coding Standards
