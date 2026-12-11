@@ -10,6 +10,8 @@ use PhrameCms\Core\Container\ContainerBuilder;
 use PhrameCms\Core\Contract\ContainerBuilderInterface;
 use PhrameCms\Core\Contract\ModuleInterface;
 use PhrameCms\Core\Contract\OperationInterface;
+use PhrameCms\Core\Contract\OperationVisibilityEnforcerInterface;
+use PhrameCms\Core\Contract\PolicyEnforcerInterface;
 use PhrameCms\Core\Exception\AuthorizationException;
 use PhrameCms\Core\Exception\OperationNotFoundException;
 use PhrameCms\Core\Exception\ValidationException;
@@ -698,6 +700,92 @@ final class ProposalModuleIntegrationTest extends TestCase
         $reviewerCancelledProposal = self::extractArray($reviewerCancelled->data, 'proposal');
         self::assertSame('cancelled', $reviewerCancelledProposal['status']);
         self::assertSame('usr_reviewer', $reviewerCancelledProposal['reviewedBy']);
+
+        // Review-only human (proposal.read + proposal.review, NO proposal.create) can cancel another actor's pending proposal
+        $third = $this->execute('proposal.create', [
+            'operation' => 'config.set',
+            'input' => [
+                'name' => 'admin.settings',
+                'data' => ['theme' => 'amber', 'items_per_page' => 12],
+            ],
+            'reason' => 'Amber theme',
+        ], $this->proposeOnlyAgent);
+        $thirdId = self::extractArray($third->data, 'proposal')['id'];
+        self::assertIsString($thirdId);
+
+        $reviewOnlyCancelled = $this->execute('proposal.cancel', [
+            'id' => $thirdId,
+            'reason' => 'Cancelled by review-only human',
+        ], $this->reviewOnlyHuman);
+        $reviewOnlyCancelledProposal = self::extractArray($reviewOnlyCancelled->data, 'proposal');
+        self::assertSame('cancelled', $reviewOnlyCancelledProposal['status']);
+        self::assertSame('usr_low_priv', $reviewOnlyCancelledProposal['reviewedBy']);
+        self::assertSame('Cancelled by review-only human', $reviewOnlyCancelledProposal['reviewNote']);
+        self::assertSame(ProposalStatus::Cancelled, $this->proposalRepository->findById($thirdId)?->status);
+
+        // Review-only human still cannot cancel an already-cancelled (non-Pending) proposal
+        try {
+            $this->execute('proposal.cancel', ['id' => $thirdId], $this->reviewOnlyHuman);
+            self::fail('Expected InvalidProposalStateException when cancelling non-pending proposal.');
+        } catch (InvalidProposalStateException $e) {
+            self::assertSame(ProposalStatus::Cancelled, $e->currentStatus);
+        }
+    }
+
+    public function testCancelDeniesUnauthorizedActorsBeforeLookupAndRestrictsDiscovery(): void
+    {
+        $created = $this->execute('proposal.create', [
+            'operation' => 'config.set',
+            'input' => [
+                'name' => 'admin.settings',
+                'data' => ['theme' => 'violet', 'items_per_page' => 18],
+            ],
+            'reason' => 'Violet theme',
+        ], $this->proposeOnlyAgent);
+        $existingId = self::extractArray($created->data, 'proposal')['id'];
+        self::assertIsString($existingId);
+
+        $anonymousActor = AuthenticatedActor::anonymous();
+        $readOnlyAgent = new AuthenticatedActor(
+            id: 'agent_read_only',
+            type: ActorType::Agent,
+            scopes: ['proposal.read'],
+        );
+
+        foreach ([$anonymousActor, $readOnlyAgent] as $unauthorizedActor) {
+            // Non-existent proposal ID must return AuthorizationException (403), NOT ProposalNotFoundException (404)
+            try {
+                $this->execute('proposal.cancel', ['id' => 'prop_nonexistent_999'], $unauthorizedActor);
+                self::fail(sprintf('Unauthorized actor "%s" must receive AuthorizationException for non-existent ID.', $unauthorizedActor->id()));
+            } catch (AuthorizationException $e) {
+                self::assertSame('proposal.cancel', $e->operation());
+                self::assertSame(['proposal.create', 'proposal.review'], $e->requiredPermissions());
+            }
+
+            // Existing proposal ID must also return AuthorizationException without mutating state
+            try {
+                $this->execute('proposal.cancel', ['id' => $existingId], $unauthorizedActor);
+                self::fail(sprintf('Unauthorized actor "%s" must receive AuthorizationException for existing ID.', $unauthorizedActor->id()));
+            } catch (AuthorizationException $e) {
+                self::assertSame('proposal.cancel', $e->operation());
+                self::assertSame(ProposalStatus::Pending, $this->proposalRepository->findById($existingId)?->status);
+            }
+        }
+
+        // Verify canDiscover() hides proposal.cancel from unprivileged/anonymous actors while exposing it to proposers and reviewers
+        $container = $this->kernel->container();
+        $visibilityEnforcer = $container->get(PolicyEnforcerInterface::class);
+        self::assertInstanceOf(OperationVisibilityEnforcerInterface::class, $visibilityEnforcer);
+
+        $registry = $container->get(OperationRegistry::class);
+        self::assertInstanceOf(OperationRegistry::class, $registry);
+        $cancelMeta = $registry->get('proposal.cancel')->metadata();
+
+        self::assertFalse($visibilityEnforcer->canDiscover($anonymousActor, $cancelMeta));
+        self::assertFalse($visibilityEnforcer->canDiscover($readOnlyAgent, $cancelMeta));
+        self::assertTrue($visibilityEnforcer->canDiscover($this->proposeOnlyAgent, $cancelMeta));
+        self::assertTrue($visibilityEnforcer->canDiscover($this->reviewOnlyHuman, $cancelMeta));
+        self::assertTrue($visibilityEnforcer->canDiscover($this->adminReviewer, $cancelMeta));
     }
 
     /**

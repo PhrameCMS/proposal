@@ -54,9 +54,10 @@ final readonly class ProposalCancelOperation implements OperationInterface
                 ],
                 'additionalProperties' => false,
             ],
-            requiredPermissions: ['proposal.create'],
+            requiredPermissions: [],
             mutatesState: true,
             supportsDryRun: false,
+            discoveryPermissionPatterns: ['proposal.create', 'proposal.review'],
         );
     }
 
@@ -68,13 +69,20 @@ final readonly class ProposalCancelOperation implements OperationInterface
         $id = ProposalOperationSupport::requireNonEmptyString($input, 'id');
         $cancelReason = ProposalOperationSupport::optionalString($input, 'reason', ProposalOperationSupport::MAX_TEXT_LENGTH);
 
+        $isReviewer = $this->authorizeBeforeLookup($id, $input, $context);
+
         $proposal = $this->repository->findById($id);
         if ($proposal === null) {
             throw ProposalNotFoundException::forId($id);
         }
 
-        if ($proposal->proposedBy !== $context->actor->id()) {
-            $this->assertReviewerCanCancel($proposal, $input, $context);
+        if (!$isReviewer && $proposal->proposedBy !== $context->actor->id()) {
+            throw AuthorizationException::denied(
+                actorId: $context->actor->id(),
+                operation: self::NAME,
+                requiredPermissions: ['proposal.review'],
+                reason: 'Only the original proposer or an actor holding "proposal.review" may cancel a proposal.',
+            );
         }
 
         if ($proposal->status !== ProposalStatus::Pending) {
@@ -136,31 +144,62 @@ final readonly class ProposalCancelOperation implements OperationInterface
     }
 
     /**
+     * Enforces fail-closed authorization before loading the proposal to prevent ID enumeration.
+     *
      * @param array<string, mixed> $input
+     *
+     * @return bool True when the caller holds `proposal.review`; false when authorized only via `proposal.create`.
      *
      * @throws AuthorizationException
      */
-    private function assertReviewerCanCancel(Proposal $proposal, array $input, ExecutionContext $context): void
+    private function authorizeBeforeLookup(string $proposalId, array $input, ExecutionContext $context): bool
     {
         if ($this->policyEnforcer === null) {
             throw AuthorizationException::denied(
                 actorId: $context->actor->id(),
                 operation: self::NAME,
-                requiredPermissions: ['proposal.review'],
-                reason: 'Only the original proposer or an actor holding "proposal.review" may cancel a proposal.',
+                requiredPermissions: ['proposal.create', 'proposal.review'],
+                reason: 'Cancelling a proposal requires either "proposal.create" (for the original proposer) or "proposal.review".',
             );
         }
 
-        $this->policyEnforcer->assertAllowed(
-            actor: $context->actor,
-            operation: self::NAME,
-            requiredPermissions: ['proposal.review'],
-            context: [
-                'input' => $input,
-                'dryRun' => $context->dryRun,
-                'correlationId' => $context->correlationId,
-                'proposal_id' => $proposal->id,
-            ],
-        );
+        $authContext = [
+            'input' => $input,
+            'dryRun' => $context->dryRun,
+            'correlationId' => $context->correlationId,
+            'proposal_id' => $proposalId,
+        ];
+
+        try {
+            $this->policyEnforcer->assertAllowed(
+                actor: $context->actor,
+                operation: self::NAME,
+                requiredPermissions: ['proposal.review'],
+                context: $authContext,
+            );
+
+            return true;
+        } catch (AuthorizationException) {
+            // Fall through to check proposer-level authorization (`proposal.create`).
+        }
+
+        try {
+            $this->policyEnforcer->assertAllowed(
+                actor: $context->actor,
+                operation: self::NAME,
+                requiredPermissions: ['proposal.create'],
+                context: $authContext,
+            );
+
+            return false;
+        } catch (AuthorizationException $createException) {
+            throw AuthorizationException::denied(
+                actorId: $context->actor->id(),
+                operation: self::NAME,
+                requiredPermissions: ['proposal.create', 'proposal.review'],
+                reason: 'Cancelling a proposal requires either "proposal.create" (for the original proposer) or "proposal.review".',
+                previous: $createException,
+            );
+        }
     }
 }
