@@ -209,7 +209,8 @@ final class ProposalOperationsUnitTest extends TestCase
 
         $cancelMeta = (new ProposalCancelOperation($this->repository, null, $this->clock))->metadata();
         self::assertSame('proposal.cancel', $cancelMeta->name);
-        self::assertSame(['proposal.create'], $cancelMeta->requiredPermissions);
+        self::assertSame([], $cancelMeta->requiredPermissions);
+        self::assertSame(['proposal.create', 'proposal.review'], $cancelMeta->discoveryPermissionPatterns);
         self::assertTrue($cancelMeta->mutatesState);
         self::assertFalse($cancelMeta->supportsDryRun);
         self::assertSame([
@@ -573,9 +574,10 @@ final class ProposalOperationsUnitTest extends TestCase
         $approveOp->execute(['id' => 'prop_tampered'], $ctx);
     }
 
-    public function testCancelFailsClosedWithoutPolicyEnforcerForNonProposerAndThrowsNotFound(): void
+    public function testCancelFailsClosedWithoutPolicyEnforcerBeforeLookupAndThrowsNotFoundWhenAuthorized(): void
     {
-        $cancelOp = new ProposalCancelOperation($this->repository, null, $this->clock);
+        $cancelWithoutPolicy = new ProposalCancelOperation($this->repository, null, $this->clock);
+        $cancelWithPolicy = new ProposalCancelOperation($this->repository, new AllowAllPolicyEnforcer(), $this->clock);
         $now = $this->clock->now();
 
         $this->repository->save(new Proposal(
@@ -600,17 +602,28 @@ final class ProposalOperationsUnitTest extends TestCase
         ));
 
         try {
-            $cancelOp->execute(['id' => 'prop_missing'], $this->context('agent_owner'));
-            self::fail('Expected ProposalNotFoundException.');
-        } catch (ProposalNotFoundException $e) {
-            self::assertSame('prop_missing', $e->proposalId);
+            $cancelWithoutPolicy->execute(['id' => 'prop_missing'], $this->context('agent_owner'));
+            self::fail('Expected AuthorizationException before lookup when policyEnforcer is null.');
+        } catch (AuthorizationException $e) {
+            self::assertSame('agent_owner', $e->actorId());
+            self::assertSame('proposal.cancel', $e->operation());
+            self::assertSame(['proposal.create', 'proposal.review'], $e->requiredPermissions());
         }
 
         try {
-            $cancelOp->execute(['id' => 'prop_cancel_1'], $this->context('agent_other'));
-            self::fail('Expected AuthorizationException.');
+            $cancelWithoutPolicy->execute(['id' => 'prop_cancel_1'], $this->context('agent_other'));
+            self::fail('Expected AuthorizationException when policyEnforcer is null.');
         } catch (AuthorizationException $e) {
-            self::assertSame(['proposal.review'], $e->requiredPermissions());
+            self::assertSame('agent_other', $e->actorId());
+            self::assertSame('proposal.cancel', $e->operation());
+            self::assertSame(['proposal.create', 'proposal.review'], $e->requiredPermissions());
+        }
+
+        try {
+            $cancelWithPolicy->execute(['id' => 'prop_missing'], $this->context('agent_owner'));
+            self::fail('Expected ProposalNotFoundException when authorized caller queries missing ID.');
+        } catch (ProposalNotFoundException $e) {
+            self::assertSame('prop_missing', $e->proposalId);
         }
     }
 
