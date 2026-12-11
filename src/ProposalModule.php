@@ -76,7 +76,8 @@ final readonly class ProposalModule implements ModuleInterface
         $builder->singleton(
             ProposalListOperation::class,
             static fn(ContainerInterface $container): ProposalListOperation => new ProposalListOperation(
-                self::resolveTypedService($container, ProposalRepositoryInterface::class),
+                repository: self::resolveTypedService($container, ProposalRepositoryInterface::class),
+                policyEnforcer: self::resolvePolicyEnforcer($container),
             ),
             [OperationRegistry::OPERATION_TAG],
         );
@@ -84,7 +85,8 @@ final readonly class ProposalModule implements ModuleInterface
         $builder->singleton(
             ProposalGetOperation::class,
             static fn(ContainerInterface $container): ProposalGetOperation => new ProposalGetOperation(
-                self::resolveTypedService($container, ProposalRepositoryInterface::class),
+                repository: self::resolveTypedService($container, ProposalRepositoryInterface::class),
+                policyEnforcer: self::resolvePolicyEnforcer($container),
             ),
             [OperationRegistry::OPERATION_TAG],
         );
@@ -112,9 +114,7 @@ final readonly class ProposalModule implements ModuleInterface
             ProposalCancelOperation::class,
             static fn(ContainerInterface $container): ProposalCancelOperation => new ProposalCancelOperation(
                 repository: self::resolveTypedService($container, ProposalRepositoryInterface::class),
-                policyEnforcer: $container->has(PolicyEnforcerInterface::class)
-                    ? self::resolveTypedService($container, PolicyEnforcerInterface::class)
-                    : null,
+                policyEnforcer: self::resolvePolicyEnforcer($container),
                 clock: self::resolveClock($container),
             ),
             [OperationRegistry::OPERATION_TAG],
@@ -131,6 +131,13 @@ final readonly class ProposalModule implements ModuleInterface
         return $container->has(ClockInterface::class)
             ? self::resolveTypedService($container, ClockInterface::class)
             : new SystemClock();
+    }
+
+    private static function resolvePolicyEnforcer(ContainerInterface $container): ?PolicyEnforcerInterface
+    {
+        return $container->has(PolicyEnforcerInterface::class)
+            ? self::resolveTypedService($container, PolicyEnforcerInterface::class)
+            : null;
     }
 
     /**

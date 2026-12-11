@@ -203,17 +203,22 @@ final class DatabaseProposalRepository implements ProposalRepositoryInterface
         );
     }
 
-    public function countByStatus(): array
+    public function countByStatus(?string $proposedBy = null): array
     {
         $this->schemaInstaller->ensureSchema();
 
         $counts = [];
         try {
             foreach (ProposalStatus::cases() as $status) {
-                $counts[$status->value] = $this->connection->query()
+                $query = $this->connection->query()
                     ->table($this->tableName)
-                    ->where('status', '=', $status->value)
-                    ->count();
+                    ->where('status', '=', $status->value);
+
+                if ($proposedBy !== null) {
+                    $query->andWhere('proposed_by', '=', $proposedBy);
+                }
+
+                $counts[$status->value] = $query->count();
             }
         } catch (DatabaseException $e) {
             throw new ProposalException($e->getMessage(), (int) $e->getCode(), $e);

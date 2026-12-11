@@ -644,6 +644,133 @@ final class ProposalOperationsUnitTest extends TestCase
         $rejectOp->execute(['id' => 'prop_404', 'review_note' => 'nope'], $ctx);
     }
 
+    public function testGetAndListFailClosedWithoutPolicyEnforcerAndPassContextToPolicyEnforcer(): void
+    {
+        $now = $this->clock->now();
+        $makeProposal = static fn(string $id, string $proposedBy, ProposalStatus $status): Proposal => new Proposal(
+            id: $id,
+            operation: 'config.set',
+            input: ['name' => 'admin.settings', 'data' => ['owner' => $proposedBy]],
+            target: 'admin.settings',
+            status: $status,
+            diff: ['after' => ['owner' => $proposedBy]],
+            beforeHash: 'sha256:before',
+            afterHash: 'sha256:after',
+            reason: 'Visibility test',
+            proposedBy: $proposedBy,
+            proposedByType: ActorType::Agent,
+            onBehalfOf: null,
+            reviewedBy: null,
+            reviewNote: null,
+            appliedCorrelationId: null,
+            createdAt: $now,
+            updatedAt: $now,
+            reviewedAt: null,
+        );
+
+        $this->repository->save($makeProposal('prop_a1', 'agent_a', ProposalStatus::Pending));
+        $this->repository->save($makeProposal('prop_b1', 'agent_b', ProposalStatus::Approved));
+
+        $ctxA = $this->context('agent_a', ActorType::Agent, ['proposal.read']);
+        $ctxReviewer = $this->context('human_rev', ActorType::Human, ['proposal.read', 'proposal.review']);
+
+        // Without policyEnforcer, proposal.get allows own proposal and fails closed on another actor's proposal.
+        $getWithoutPolicy = new ProposalGetOperation($this->repository);
+        $ownGet = $getWithoutPolicy->execute(['id' => 'prop_a1'], $ctxA);
+        self::assertIsArray($ownGet->data['proposal']);
+        self::assertSame('prop_a1', $ownGet->data['proposal']['id']);
+
+        try {
+            $getWithoutPolicy->execute(['id' => 'prop_b1'], $ctxA);
+            self::fail('Expected AuthorizationException when reading another actor proposal without policyEnforcer.');
+        } catch (AuthorizationException $e) {
+            self::assertSame('agent_a', $e->actorId());
+            self::assertSame('proposal.get', $e->operation());
+            self::assertSame(['proposal.review'], $e->requiredPermissions());
+            self::assertStringContainsString('proposal.review', $e->getMessage());
+        }
+
+        // Without policyEnforcer, proposal.list scopes items + counts to caller and denies cross-actor proposed_by filter.
+        $listWithoutPolicy = new ProposalListOperation($this->repository);
+        $ownList = $listWithoutPolicy->execute([], $ctxA);
+        self::assertSame(1, $ownList->data['total']);
+        self::assertIsArray($ownList->data['items']);
+        self::assertCount(1, $ownList->data['items']);
+        self::assertIsArray($ownList->data['items'][0]);
+        self::assertSame('prop_a1', $ownList->data['items'][0]['id']);
+        self::assertSame(
+            ['pending' => 1, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0],
+            $ownList->data['counts'],
+        );
+
+        $ownFilteredList = $listWithoutPolicy->execute(['proposed_by' => 'agent_a'], $ctxA);
+        self::assertSame(1, $ownFilteredList->data['total']);
+
+        try {
+            $listWithoutPolicy->execute(['proposed_by' => 'agent_b'], $ctxA);
+            self::fail('Expected AuthorizationException when filtering by another actor without proposal.review.');
+        } catch (AuthorizationException $e) {
+            self::assertSame('agent_a', $e->actorId());
+            self::assertSame('proposal.list', $e->operation());
+            self::assertSame(['proposal.review'], $e->requiredPermissions());
+            self::assertStringContainsString('proposal.review', $e->getMessage());
+        }
+
+        // With spy policyEnforcer granting proposal.review, exact auth context is passed and full queue is visible.
+        $spyPolicy = new class implements PolicyEnforcerInterface {
+            /** @var list<array{operation: string, permissions: list<string>, context: array<string, mixed>}> */
+            public array $calls = [];
+
+            public function assertAllowed(ActorInterface $actor, string $operation, array $requiredPermissions, array $context = []): void
+            {
+                $this->calls[] = [
+                    'operation' => $operation,
+                    'permissions' => $requiredPermissions,
+                    'context' => $context,
+                ];
+            }
+        };
+
+        $getWithPolicy = new ProposalGetOperation($this->repository, $spyPolicy);
+        $revGetInput = ['id' => 'prop_b1'];
+        $revGet = $getWithPolicy->execute($revGetInput, $ctxReviewer);
+        self::assertIsArray($revGet->data['proposal']);
+        self::assertSame('prop_b1', $revGet->data['proposal']['id']);
+
+        $listWithPolicy = new ProposalListOperation($this->repository, $spyPolicy);
+        $revListInput = ['proposed_by' => 'agent_b'];
+        $revList = $listWithPolicy->execute($revListInput, $ctxReviewer);
+        self::assertSame(1, $revList->data['total']);
+        self::assertIsArray($revList->data['items']);
+        self::assertIsArray($revList->data['items'][0]);
+        self::assertSame('prop_b1', $revList->data['items'][0]['id']);
+        self::assertSame(
+            ['pending' => 1, 'approved' => 1, 'rejected' => 0, 'cancelled' => 0],
+            $revList->data['counts'],
+        );
+
+        self::assertCount(2, $spyPolicy->calls);
+        self::assertSame([
+            'operation' => 'proposal.get',
+            'permissions' => ['proposal.review'],
+            'context' => [
+                'input' => $revGetInput,
+                'dryRun' => false,
+                'correlationId' => 'corr_unit_1',
+                'proposal_id' => 'prop_b1',
+            ],
+        ], $spyPolicy->calls[0]);
+        self::assertSame([
+            'operation' => 'proposal.list',
+            'permissions' => ['proposal.review'],
+            'context' => [
+                'input' => $revListInput,
+                'dryRun' => false,
+                'correlationId' => 'corr_unit_1',
+            ],
+        ], $spyPolicy->calls[1]);
+    }
+
     /**
      * @param list<string> $scopes
      */
