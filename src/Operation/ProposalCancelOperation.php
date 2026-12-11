@@ -105,7 +105,19 @@ final readonly class ProposalCancelOperation implements OperationInterface
             reviewedAt: $now,
         );
 
-        $this->repository->save($cancelledProposal);
+        if (!$this->repository->transitionStatus($cancelledProposal, ProposalStatus::Pending)) {
+            $latest = $this->repository->findById($id);
+            if ($latest !== null && $latest->status !== ProposalStatus::Pending) {
+                throw InvalidProposalStateException::forStatus($proposal->id, $latest->status, 'cancel');
+            }
+
+            throw new InvalidProposalStateException(
+                message: sprintf('Cannot cancel proposal "%s" because it was concurrently claimed or modified.', $proposal->id),
+                proposalId: $proposal->id,
+                currentStatus: $latest?->status,
+            );
+        }
+
         $afterArray = $cancelledProposal->toArray();
 
         return new OperationResult(

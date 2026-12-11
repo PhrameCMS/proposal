@@ -98,7 +98,19 @@ final readonly class ProposalRejectOperation implements OperationInterface
             reviewedAt: $now,
         );
 
-        $this->repository->save($rejectedProposal);
+        if (!$this->repository->transitionStatus($rejectedProposal, ProposalStatus::Pending)) {
+            $latest = $this->repository->findById($id);
+            if ($latest !== null && $latest->status !== ProposalStatus::Pending) {
+                throw InvalidProposalStateException::forStatus($proposal->id, $latest->status, 'reject');
+            }
+
+            throw new InvalidProposalStateException(
+                message: sprintf('Cannot reject proposal "%s" because it was concurrently claimed or modified.', $proposal->id),
+                proposalId: $proposal->id,
+                currentStatus: $latest?->status,
+            );
+        }
+
         $afterArray = $rejectedProposal->toArray();
 
         return new OperationResult(
