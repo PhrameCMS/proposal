@@ -44,10 +44,10 @@ interface ProposalRepositoryInterface
     public function list(ProposalQuery $query): ProposalPage;
 
     /**
-     * Returns proposal counts keyed by every ProposalStatus value.
+     * Returns proposal counts keyed by every ProposalStatus value, optionally scoped to a proposer.
      *
      * @return array<string, int>
      * @throws ProposalException
      */
-    public function countByStatus(): array;
+    public function countByStatus(?string $proposedBy = null): array;
 }

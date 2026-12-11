@@ -788,6 +788,114 @@ final class ProposalModuleIntegrationTest extends TestCase
         self::assertTrue($visibilityEnforcer->canDiscover($this->adminReviewer, $cancelMeta));
     }
 
+    public function testReadVisibilityScopesProposeOnlyAgentsToOwnProposalsWhileReviewersSeeFullQueue(): void
+    {
+        $siteProposer = new AuthenticatedActor(
+            id: 'agent_site_admin',
+            type: ActorType::Agent,
+            scopes: ['proposal.create', 'proposal.read', 'propose.config.system.site.write'],
+        );
+
+        // Agent 1 proposes a change to admin.settings
+        $ownCreated = $this->execute('proposal.create', [
+            'operation' => 'config.set',
+            'input' => [
+                'name' => 'admin.settings',
+                'data' => ['theme' => 'slate', 'items_per_page' => 40],
+            ],
+            'reason' => 'Slate theme update',
+        ], $this->proposeOnlyAgent);
+        $ownProposalId = self::extractArray($ownCreated->data, 'proposal')['id'];
+        self::assertIsString($ownProposalId);
+
+        // Agent 2 proposes a sensitive change to system.site
+        $sensitiveCreated = $this->execute('proposal.create', [
+            'operation' => 'config.set',
+            'input' => [
+                'name' => 'system.site',
+                'data' => ['name' => 'Secret Site', 'maintenance_key' => 'rotated-secret-key-42'],
+            ],
+            'reason' => 'Rotate maintenance key',
+        ], $siteProposer);
+        $sensitiveProposalId = self::extractArray($sensitiveCreated->data, 'proposal')['id'];
+        self::assertIsString($sensitiveProposalId);
+
+        // 1. Narrow proposeOnlyAgent (proposal.read, NO proposal.review) can read its own proposal
+        $ownFetched = $this->execute('proposal.get', ['id' => $ownProposalId], $this->proposeOnlyAgent);
+        self::assertSame($ownProposalId, self::extractArray($ownFetched->data, 'proposal')['id']);
+
+        // 2. proposeOnlyAgent CANNOT read another actor's proposal (no input/diff leak)
+        try {
+            $this->execute('proposal.get', ['id' => $sensitiveProposalId], $this->proposeOnlyAgent);
+            self::fail('Propose-only agent without proposal.review must be denied reading another actor proposal.');
+        } catch (AuthorizationException $e) {
+            self::assertSame('proposal.get', $e->operation());
+            self::assertSame(['proposal.review'], $e->requiredPermissions());
+            self::assertStringNotContainsString('top-secret-999', $e->getMessage());
+            self::assertStringNotContainsString('rotated-secret-key-42', $e->getMessage());
+            self::assertStringNotContainsString('Secret Site', $e->getMessage());
+        }
+
+        // 3. proposeOnlyAgent listing without filters sees ONLY its own proposal and own status counts
+        $ownListed = $this->execute('proposal.list', [], $this->proposeOnlyAgent);
+        self::assertSame(1, $ownListed->data['total']);
+        $ownItems = self::extractArray($ownListed->data, 'items');
+        self::assertCount(1, $ownItems);
+        self::assertIsArray($ownItems[0]);
+        self::assertSame($ownProposalId, $ownItems[0]['id']);
+        self::assertSame(
+            ['pending' => 1, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0],
+            self::extractArray($ownListed->data, 'counts'),
+        );
+
+        // 4. proposeOnlyAgent explicitly filtering proposed_by to another actor is denied
+        try {
+            $this->execute('proposal.list', ['proposed_by' => 'agent_site_admin'], $this->proposeOnlyAgent);
+            self::fail('Propose-only agent must be denied filtering proposals by another actor.');
+        } catch (AuthorizationException $e) {
+            self::assertSame('proposal.list', $e->operation());
+            self::assertSame(['proposal.review'], $e->requiredPermissions());
+        }
+
+        // 5. Third agent with proposal.read and zero own proposals sees empty list and zero counts
+        $otherListed = $this->execute('proposal.list', [], $this->otherAgent);
+        self::assertSame(0, $otherListed->data['total']);
+        self::assertSame([], self::extractArray($otherListed->data, 'items'));
+        self::assertSame(
+            ['pending' => 0, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0],
+            self::extractArray($otherListed->data, 'counts'),
+        );
+
+        // 6. Reviewers holding proposal.review retain full queue visibility via both proposal.get and proposal.list
+        foreach ([$this->reviewOnlyHuman, $this->adminReviewer] as $reviewer) {
+            $fetchedSensitive = $this->execute('proposal.get', ['id' => $sensitiveProposalId], $reviewer);
+            $sensitiveData = self::extractArray($fetchedSensitive->data, 'proposal');
+            self::assertSame($sensitiveProposalId, $sensitiveData['id']);
+            self::assertSame('system.site', $sensitiveData['target']);
+            self::assertIsArray($sensitiveData['diff']);
+
+            $allListed = $this->execute('proposal.list', [], $reviewer);
+            self::assertSame(2, $allListed->data['total']);
+            $allItems = self::extractArray($allListed->data, 'items');
+            self::assertCount(2, $allItems);
+            self::assertSame(
+                ['pending' => 2, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0],
+                self::extractArray($allListed->data, 'counts'),
+            );
+
+            $filteredByProposer = $this->execute('proposal.list', ['proposed_by' => 'agent_site_admin'], $reviewer);
+            self::assertSame(1, $filteredByProposer->data['total']);
+            $filteredItems = self::extractArray($filteredByProposer->data, 'items');
+            self::assertCount(1, $filteredItems);
+            self::assertIsArray($filteredItems[0]);
+            self::assertSame($sensitiveProposalId, $filteredItems[0]['id']);
+            self::assertSame(
+                ['pending' => 2, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0],
+                self::extractArray($filteredByProposer->data, 'counts'),
+            );
+        }
+    }
+
     /**
      * @param array<array-key, mixed> $source
      *

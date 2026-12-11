@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace PhrameCms\Proposal\Operation;
 
 use PhrameCms\Core\Contract\OperationInterface;
+use PhrameCms\Core\Contract\PolicyEnforcerInterface;
+use PhrameCms\Core\Exception\AuthorizationException;
 use PhrameCms\Core\Operation\ExecutionContext;
 use PhrameCms\Core\Operation\OperationMetadata;
 use PhrameCms\Core\Operation\OperationResult;
@@ -18,13 +20,14 @@ final readonly class ProposalListOperation implements OperationInterface
 
     public function __construct(
         private ProposalRepositoryInterface $repository,
+        private ?PolicyEnforcerInterface $policyEnforcer = null,
     ) {}
 
     public function metadata(): OperationMetadata
     {
         return new OperationMetadata(
             name: self::NAME,
-            description: 'List change proposals with optional status, operation, and proposer filters.',
+            description: 'List change proposals with optional status, operation, and proposer filters (scoped to own proposals unless holding proposal.review).',
             inputSchema: [
                 'type' => 'object',
                 'properties' => [
@@ -111,6 +114,20 @@ final readonly class ProposalListOperation implements OperationInterface
             $offset = $input['offset'];
         }
 
+        $canViewAll = $this->canViewAllProposals($input, $context);
+        if (!$canViewAll) {
+            if ($proposedBy !== null && $proposedBy !== $context->actor->id()) {
+                throw AuthorizationException::denied(
+                    actorId: $context->actor->id(),
+                    operation: self::NAME,
+                    requiredPermissions: ['proposal.review'],
+                    reason: 'Filtering proposals by another actor requires the "proposal.review" permission.',
+                );
+            }
+
+            $proposedBy = $context->actor->id();
+        }
+
         $query = new ProposalQuery(
             status: $status,
             operation: $operation,
@@ -120,11 +137,38 @@ final readonly class ProposalListOperation implements OperationInterface
         );
 
         $page = $this->repository->list($query);
-        $counts = $this->repository->countByStatus();
+        $counts = $this->repository->countByStatus($canViewAll ? null : $context->actor->id());
 
         return new OperationResult(
             data: $page->toArray() + ['counts' => $counts],
             dryRun: false,
         );
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function canViewAllProposals(array $input, ExecutionContext $context): bool
+    {
+        if ($this->policyEnforcer === null) {
+            return false;
+        }
+
+        try {
+            $this->policyEnforcer->assertAllowed(
+                actor: $context->actor,
+                operation: self::NAME,
+                requiredPermissions: ['proposal.review'],
+                context: [
+                    'input' => $input,
+                    'dryRun' => $context->dryRun,
+                    'correlationId' => $context->correlationId,
+                ],
+            );
+
+            return true;
+        } catch (AuthorizationException) {
+            return false;
+        }
     }
 }

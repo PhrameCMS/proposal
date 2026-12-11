@@ -111,7 +111,7 @@ final class ProposalCancelOperationTest extends TestCase
                 return new ProposalPage([], 0, $query->limit, $query->offset);
             }
 
-            public function countByStatus(): array
+            public function countByStatus(?string $proposedBy = null): array
             {
                 return [];
             }
@@ -181,9 +181,9 @@ final class ProposalCancelOperationTest extends TestCase
                 return $this->inner->list($query);
             }
 
-            public function countByStatus(): array
+            public function countByStatus(?string $proposedBy = null): array
             {
-                return $this->inner->countByStatus();
+                return $this->inner->countByStatus($proposedBy);
             }
         };
 
@@ -232,7 +232,7 @@ final class ProposalCancelOperationTest extends TestCase
                 return new ProposalPage([], 0, $query->limit, $query->offset);
             }
 
-            public function countByStatus(): array
+            public function countByStatus(?string $proposedBy = null): array
             {
                 return [];
             }

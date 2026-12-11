@@ -385,6 +385,35 @@ final class DatabaseProposalRepositoryTest extends TestCase
             $repository->countByStatus(),
         );
 
+        // Counts scoped to individual proposers.
+        self::assertSame(
+            [
+                'pending' => 1,
+                'approved' => 1,
+                'rejected' => 1,
+                'cancelled' => 0,
+            ],
+            $repository->countByStatus('agent_a'),
+        );
+        self::assertSame(
+            [
+                'pending' => 1,
+                'approved' => 0,
+                'rejected' => 0,
+                'cancelled' => 1,
+            ],
+            $repository->countByStatus('agent_b'),
+        );
+        self::assertSame(
+            [
+                'pending' => 0,
+                'approved' => 0,
+                'rejected' => 0,
+                'cancelled' => 0,
+            ],
+            $repository->countByStatus('agent_none'),
+        );
+
         // Default list ordered newest-first, tie-broken by id DESC.
         $all = $repository->list(new ProposalQuery());
         self::assertSame(5, $all->total);
