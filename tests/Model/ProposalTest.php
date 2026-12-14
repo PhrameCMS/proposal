@@ -145,17 +145,26 @@ final class ProposalTest extends TestCase
         $expectedMin = [
             'status' => 'pending',
             'operation' => 'config.set',
-            'proposedBy' => 'agent_1',
+            'proposed_by' => 'agent_1',
             'limit' => 1,
             'offset' => 0,
         ];
         self::assertSame($expectedMin, $min->toArray());
         self::assertSame($expectedMin, $min->jsonSerialize());
+        self::assertSame(
+            $expectedMin,
+            json_decode(json_encode($min, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR),
+        );
+
+        foreach (array_keys($min->toArray()) as $key) {
+            self::assertMatchesRegularExpression('/\A[a-z][a-z0-9_]*\z/', $key);
+        }
 
         $max = new ProposalQuery(limit: 200, offset: 10);
         self::assertSame(200, $max->limit);
         self::assertSame(10, $max->offset);
         self::assertNull($max->toArray()['status']);
+        self::assertNull($max->toArray()['proposed_by']);
     }
 
     public function testProposalQueryRejectsZeroLimit(): void

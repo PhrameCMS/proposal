@@ -51,7 +51,7 @@ final readonly class ProposalQuery implements JsonSerializable
      * @return array{
      *     status: string|null,
      *     operation: string|null,
-     *     proposedBy: string|null,
+     *     proposed_by: string|null,
      *     limit: int,
      *     offset: int,
      * }
@@ -61,7 +61,7 @@ final readonly class ProposalQuery implements JsonSerializable
         return [
             'status' => $this->status?->value,
             'operation' => $this->operation,
-            'proposedBy' => $this->proposedBy,
+            'proposed_by' => $this->proposedBy,
             'limit' => $this->limit,
             'offset' => $this->offset,
         ];
@@ -71,7 +71,7 @@ final readonly class ProposalQuery implements JsonSerializable
      * @return array{
      *     status: string|null,
      *     operation: string|null,
-     *     proposedBy: string|null,
+     *     proposed_by: string|null,
      *     limit: int,
      *     offset: int,
      * }
