@@ -193,6 +193,12 @@ final class ProposalRejectOperationTest extends TestCase
 
         self::assertFalse($result->dryRun);
         self::assertSame(['transition:pending->rejected'], $spyRepo->events);
+        self::assertIsArray($result->data['proposal']);
+        self::assertSame('human_rev', $result->data['proposal']['reviewed_by']);
+        self::assertSame('Declined', $result->data['proposal']['review_note']);
+        self::assertNull($result->data['proposal']['applied_correlation_id']);
+        self::assertSame($rejectTime->format(DateTimeImmutable::ATOM), $result->data['proposal']['reviewed_at']);
+        self::assertSame($rejectTime->format(DateTimeImmutable::ATOM), $result->data['proposal']['updated_at']);
 
         $stored = $realRepo->findById('prop_reject_atomic');
         self::assertNotNull($stored);

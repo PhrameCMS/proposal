@@ -68,20 +68,20 @@ final class ProposalTest extends TestCase
             'input' => ['name' => 'system.site', 'data' => ['title' => 'New Title']],
             'target' => 'system.site',
             'status' => 'approved',
-            'displayLabel' => 'config.set (system.site)',
+            'display_label' => 'config.set (system.site)',
             'diff' => ['before' => ['title' => 'Old'], 'after' => ['title' => 'New Title']],
-            'beforeHash' => 'sha256:before',
-            'afterHash' => 'sha256:after',
+            'before_hash' => 'sha256:before',
+            'after_hash' => 'sha256:after',
             'reason' => 'Update homepage title',
-            'proposedBy' => 'agent_1',
-            'proposedByType' => 'agent',
-            'onBehalfOf' => 'user_1',
-            'reviewedBy' => 'user_2',
-            'reviewNote' => 'Looks great',
-            'appliedCorrelationId' => 'corr_123',
-            'createdAt' => $createdAt->format(DateTimeInterface::ATOM),
-            'updatedAt' => $updatedAt->format(DateTimeInterface::ATOM),
-            'reviewedAt' => $reviewedAt->format(DateTimeInterface::ATOM),
+            'proposed_by' => 'agent_1',
+            'proposed_by_type' => 'agent',
+            'on_behalf_of' => 'user_1',
+            'reviewed_by' => 'user_2',
+            'review_note' => 'Looks great',
+            'applied_correlation_id' => 'corr_123',
+            'created_at' => $createdAt->format(DateTimeInterface::ATOM),
+            'updated_at' => $updatedAt->format(DateTimeInterface::ATOM),
+            'reviewed_at' => $reviewedAt->format(DateTimeInterface::ATOM),
         ];
 
         self::assertSame($expected, $proposal->toArray());
@@ -91,8 +91,12 @@ final class ProposalTest extends TestCase
             json_decode(json_encode($proposal, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR),
         );
 
+        foreach (array_keys($proposal->toArray()) as $key) {
+            self::assertMatchesRegularExpression('/\A[a-z][a-z0-9_]*\z/', $key);
+        }
+
         $pending = $this->createProposal(target: null);
-        self::assertNull($pending->toArray()['reviewedAt']);
+        self::assertNull($pending->toArray()['reviewed_at']);
         self::assertNull($pending->toArray()['target']);
     }
 
