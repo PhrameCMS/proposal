@@ -230,6 +230,22 @@ final class ProposalOperationsUnitTest extends TestCase
             ],
             'additionalProperties' => false,
         ], $cancelMeta->outputSchema);
+
+        foreach ([$createMeta, $listMeta, $getMeta, $approveMeta, $rejectMeta, $cancelMeta] as $meta) {
+            $outputProperties = $meta->outputSchema['properties'] ?? [];
+            self::assertIsArray($outputProperties);
+            foreach (array_keys($outputProperties) as $propertyKey) {
+                self::assertIsString($propertyKey);
+                self::assertMatchesRegularExpression('/\A[a-z][a-z0-9_]*\z/', $propertyKey);
+            }
+
+            $outputRequired = $meta->outputSchema['required'] ?? [];
+            self::assertIsArray($outputRequired);
+            foreach ($outputRequired as $requiredKey) {
+                self::assertIsString($requiredKey);
+                self::assertMatchesRegularExpression('/\A[a-z][a-z0-9_]*\z/', $requiredKey);
+            }
+        }
     }
 
     public function testCreateAcceptsStdClassInputTrimmedOperationUtf8MaxReasonAndDoesNotWrapSystemActor(): void
@@ -295,13 +311,13 @@ final class ProposalOperationsUnitTest extends TestCase
         self::assertIsString($result->data['proposal']['id']);
         self::assertMatchesRegularExpression('/^prop_[0-9a-f]{32}$/', $result->data['proposal']['id']);
         self::assertSame('proposal:' . $result->data['proposal']['id'], $result->target);
-        self::assertSame('2026-11-25T10:00:00+00:00', $result->data['proposal']['createdAt']);
-        self::assertSame('2026-11-25T10:00:00+00:00', $result->data['proposal']['updatedAt']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $result->data['proposal']['created_at']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $result->data['proposal']['updated_at']);
         self::assertSame(['key' => 'val'], $result->data['proposal']['input']);
         self::assertSame($exact1000Utf8Chars, $result->data['proposal']['reason']);
         self::assertSame('dummy:1', $result->data['proposal']['target']);
-        self::assertSame('sha256:before', $result->data['proposal']['beforeHash']);
-        self::assertSame('sha256:after', $result->data['proposal']['afterHash']);
+        self::assertSame('sha256:before', $result->data['proposal']['before_hash']);
+        self::assertSame('sha256:after', $result->data['proposal']['after_hash']);
     }
 
     public function testCreateValidationRejectsMalformedDirectInputs(): void
@@ -465,9 +481,9 @@ final class ProposalOperationsUnitTest extends TestCase
         self::assertSame('sha256:same', $liveApprove->data['actual_before_hash']);
         self::assertSame(['stage' => 'live'], $liveApprove->data['diff']);
         self::assertIsArray($liveApprove->data['proposal']);
-        self::assertSame('2026-11-25T10:00:00+00:00', $liveApprove->data['proposal']['reviewedAt']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $liveApprove->data['proposal']['reviewed_at']);
         self::assertSame('dummy:live', $liveApprove->data['proposal']['target']);
-        self::assertSame('sha256:live_after', $liveApprove->data['proposal']['afterHash']);
+        self::assertSame('sha256:live_after', $liveApprove->data['proposal']['after_hash']);
         self::assertSame([
             'data' => ['applied' => true],
             'dry_run' => false,
@@ -491,7 +507,7 @@ final class ProposalOperationsUnitTest extends TestCase
         self::assertMatchesRegularExpression('/^sha256:[0-9a-f]{64}$/', $rejected->afterHash);
         self::assertNotSame($rejected->beforeHash, $rejected->afterHash);
         self::assertIsArray($rejected->data['proposal']);
-        self::assertSame('2026-11-25T10:00:00+00:00', $rejected->data['proposal']['reviewedAt']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $rejected->data['proposal']['reviewed_at']);
 
         $spyPolicy = new class implements PolicyEnforcerInterface {
             /** @var array<string, mixed>|null */
@@ -512,7 +528,7 @@ final class ProposalOperationsUnitTest extends TestCase
         self::assertArrayHasKey('before', $cancelled->diff);
         self::assertArrayHasKey('after', $cancelled->diff);
         self::assertIsArray($cancelled->data['proposal']);
-        self::assertSame('2026-11-25T10:00:00+00:00', $cancelled->data['proposal']['reviewedAt']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $cancelled->data['proposal']['reviewed_at']);
         self::assertSame(ProposalStatus::Cancelled, $this->repository->findById('prop_c1')?->status);
         self::assertSame([
             'input' => $cancelInput,

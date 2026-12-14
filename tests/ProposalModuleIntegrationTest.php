@@ -323,8 +323,8 @@ final class ProposalModuleIntegrationTest extends TestCase
         $previewProposal = self::extractArray($preview->data, 'proposal');
         self::assertSame('prop_preview', $previewProposal['id']);
         self::assertSame('pending', $previewProposal['status']);
-        self::assertNotNull($previewProposal['beforeHash']);
-        self::assertNotNull($previewProposal['afterHash']);
+        self::assertNotNull($previewProposal['before_hash']);
+        self::assertNotNull($previewProposal['after_hash']);
         self::assertIsArray($previewProposal['diff']);
         self::assertSame(0, $this->proposalRepository->countByStatus()[ProposalStatus::Pending->value]);
 
@@ -348,12 +348,12 @@ final class ProposalModuleIntegrationTest extends TestCase
         self::assertSame('admin.settings', $proposal['target']);
         self::assertSame('pending', $proposal['status']);
         self::assertSame('Switch admin theme to dark', $proposal['reason']);
-        self::assertSame('agent_proposer', $proposal['proposedBy']);
-        self::assertSame('agent', $proposal['proposedByType']);
-        self::assertSame('usr_owner', $proposal['onBehalfOf']);
-        self::assertNotNull($proposal['beforeHash']);
-        self::assertNotNull($proposal['afterHash']);
-        self::assertNotSame($proposal['beforeHash'], $proposal['afterHash']);
+        self::assertSame('agent_proposer', $proposal['proposed_by']);
+        self::assertSame('agent', $proposal['proposed_by_type']);
+        self::assertSame('usr_owner', $proposal['on_behalf_of']);
+        self::assertNotNull($proposal['before_hash']);
+        self::assertNotNull($proposal['after_hash']);
+        self::assertNotSame($proposal['before_hash'], $proposal['after_hash']);
         $proposalDiff = self::extractArray($proposal, 'diff');
         self::assertCount(1, self::extractArray($proposalDiff, 'updated'));
 
@@ -524,10 +524,10 @@ final class ProposalModuleIntegrationTest extends TestCase
         $execution = self::extractArray($approved->data, 'execution');
         $executionData = self::extractArray($execution, 'data');
         self::assertSame('approved', $approvedProposal['status']);
-        self::assertSame('usr_reviewer', $approvedProposal['reviewedBy']);
-        self::assertSame('Approved with force after verifying diff', $approvedProposal['reviewNote']);
-        self::assertSame('corr_approve_force_1', $approvedProposal['appliedCorrelationId']);
-        self::assertNotNull($approvedProposal['reviewedAt']);
+        self::assertSame('usr_reviewer', $approvedProposal['reviewed_by']);
+        self::assertSame('Approved with force after verifying diff', $approvedProposal['review_note']);
+        self::assertSame('corr_approve_force_1', $approvedProposal['applied_correlation_id']);
+        self::assertNotNull($approvedProposal['reviewed_at']);
         self::assertTrue($executionData['changed']);
         self::assertSame('admin.settings', $execution['target']);
 
@@ -588,7 +588,7 @@ final class ProposalModuleIntegrationTest extends TestCase
         $createdProposal = self::extractArray($created->data, 'proposal');
         $proposalId = $createdProposal['id'];
         self::assertIsString($proposalId);
-        self::assertSame('human', $createdProposal['proposedByType']);
+        self::assertSame('human', $createdProposal['proposed_by_type']);
 
         // Clean approve (no drift, force omitted)
         $approved = $this->execute(
@@ -601,7 +601,7 @@ final class ProposalModuleIntegrationTest extends TestCase
         $approvedProposal = self::extractArray($approved->data, 'proposal');
         self::assertFalse($approved->data['stale']);
         self::assertSame('approved', $approvedProposal['status']);
-        self::assertSame('corr_clean_approve', $approvedProposal['appliedCorrelationId']);
+        self::assertSame('corr_clean_approve', $approvedProposal['applied_correlation_id']);
         self::assertSame(['items_per_page' => 30, 'theme' => 'sepia'], $this->configManager->get('admin.settings'));
     }
 
@@ -625,15 +625,15 @@ final class ProposalModuleIntegrationTest extends TestCase
 
         $rejectedProposal = self::extractArray($rejected->data, 'proposal');
         self::assertSame('rejected', $rejectedProposal['status']);
-        self::assertSame('usr_reviewer', $rejectedProposal['reviewedBy']);
-        self::assertSame('Contrast fails WCAG AA; please use standard dark theme.', $rejectedProposal['reviewNote']);
-        self::assertNotNull($rejectedProposal['reviewedAt']);
+        self::assertSame('usr_reviewer', $rejectedProposal['reviewed_by']);
+        self::assertSame('Contrast fails WCAG AA; please use standard dark theme.', $rejectedProposal['review_note']);
+        self::assertNotNull($rejectedProposal['reviewed_at']);
 
         // Agent can read rejection feedback via proposal.get
         $fetched = $this->execute('proposal.get', ['id' => $proposalId], $this->proposeOnlyAgent);
         $fetchedProposal = self::extractArray($fetched->data, 'proposal');
         self::assertSame('rejected', $fetchedProposal['status']);
-        self::assertSame('Contrast fails WCAG AA; please use standard dark theme.', $fetchedProposal['reviewNote']);
+        self::assertSame('Contrast fails WCAG AA; please use standard dark theme.', $fetchedProposal['review_note']);
 
         // Attempting to approve, reject, or cancel a rejected proposal throws InvalidProposalStateException
         foreach (['proposal.approve', 'proposal.reject', 'proposal.cancel'] as $op) {
@@ -676,8 +676,8 @@ final class ProposalModuleIntegrationTest extends TestCase
         self::assertFalse($cancelled->dryRun);
         self::assertSame('proposal:' . $firstId, $cancelled->target);
         self::assertSame('cancelled', $cancelledProposal['status']);
-        self::assertSame('agent_proposer', $cancelledProposal['reviewedBy']);
-        self::assertSame('Superseded by dark theme', $cancelledProposal['reviewNote']);
+        self::assertSame('agent_proposer', $cancelledProposal['reviewed_by']);
+        self::assertSame('Superseded by dark theme', $cancelledProposal['review_note']);
         self::assertSame('Blue theme', $cancelledProposal['reason']);
         self::assertSame(ProposalStatus::Cancelled, $this->proposalRepository->findById($firstId)?->status);
 
@@ -699,7 +699,7 @@ final class ProposalModuleIntegrationTest extends TestCase
         ], $this->adminReviewer);
         $reviewerCancelledProposal = self::extractArray($reviewerCancelled->data, 'proposal');
         self::assertSame('cancelled', $reviewerCancelledProposal['status']);
-        self::assertSame('usr_reviewer', $reviewerCancelledProposal['reviewedBy']);
+        self::assertSame('usr_reviewer', $reviewerCancelledProposal['reviewed_by']);
 
         // Review-only human (proposal.read + proposal.review, NO proposal.create) can cancel another actor's pending proposal
         $third = $this->execute('proposal.create', [
@@ -719,8 +719,8 @@ final class ProposalModuleIntegrationTest extends TestCase
         ], $this->reviewOnlyHuman);
         $reviewOnlyCancelledProposal = self::extractArray($reviewOnlyCancelled->data, 'proposal');
         self::assertSame('cancelled', $reviewOnlyCancelledProposal['status']);
-        self::assertSame('usr_low_priv', $reviewOnlyCancelledProposal['reviewedBy']);
-        self::assertSame('Cancelled by review-only human', $reviewOnlyCancelledProposal['reviewNote']);
+        self::assertSame('usr_low_priv', $reviewOnlyCancelledProposal['reviewed_by']);
+        self::assertSame('Cancelled by review-only human', $reviewOnlyCancelledProposal['review_note']);
         self::assertSame(ProposalStatus::Cancelled, $this->proposalRepository->findById($thirdId)?->status);
 
         // Review-only human still cannot cancel an already-cancelled (non-Pending) proposal

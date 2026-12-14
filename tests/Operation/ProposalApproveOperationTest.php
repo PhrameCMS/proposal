@@ -231,6 +231,13 @@ final class ProposalApproveOperationTest extends TestCase
 
         self::assertFalse($result->dryRun);
         self::assertTrue($result->data['stale']);
+        self::assertIsArray($result->data['proposal']);
+        self::assertSame('human_rev', $result->data['proposal']['reviewed_by']);
+        self::assertSame('Force apply', $result->data['proposal']['review_note']);
+        self::assertSame('corr_force', $result->data['proposal']['applied_correlation_id']);
+        self::assertSame('sha256:live_after', $result->data['proposal']['after_hash']);
+        self::assertSame($claimAt->format(DateTimeImmutable::ATOM), $result->data['proposal']['reviewed_at']);
+        self::assertSame($finishAt->format(DateTimeImmutable::ATOM), $result->data['proposal']['updated_at']);
         self::assertSame(2, $targetOp->dryRunCalls);
         self::assertSame(1, $targetOp->liveCalls);
         self::assertSame(['transition:pending->approved', 'save:approved'], $spyRepo->events);

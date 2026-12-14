@@ -197,6 +197,12 @@ final class ProposalCancelOperationTest extends TestCase
 
         self::assertFalse($result->dryRun);
         self::assertSame(['transition:pending->cancelled'], $spyRepo->events);
+        self::assertIsArray($result->data['proposal']);
+        self::assertSame('agent_proposer', $result->data['proposal']['reviewed_by']);
+        self::assertSame('Withdrawn', $result->data['proposal']['review_note']);
+        self::assertNull($result->data['proposal']['applied_correlation_id']);
+        self::assertSame($cancelTime->format(DateTimeImmutable::ATOM), $result->data['proposal']['reviewed_at']);
+        self::assertSame($cancelTime->format(DateTimeImmutable::ATOM), $result->data['proposal']['updated_at']);
 
         $stored = $realRepo->findById('prop_cancel_atomic');
         self::assertNotNull($stored);
