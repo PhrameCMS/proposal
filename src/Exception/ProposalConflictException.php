@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace PhrameCms\Proposal\Exception;
 
+use PhrameCms\Core\Contract\ClientErrorExceptionInterface;
+use PhrameCms\Core\Exception\DomainErrorCategory;
 use Throwable;
 
-class ProposalConflictException extends ProposalException
+class ProposalConflictException extends ProposalException implements ClientErrorExceptionInterface
 {
     /**
      * @param array<string, mixed>|null $freshDiff
@@ -28,5 +30,10 @@ class ProposalConflictException extends ProposalException
         );
 
         parent::__construct($resolvedMessage, $code, $previous);
+    }
+
+    public function errorCategory(): DomainErrorCategory
+    {
+        return DomainErrorCategory::Conflict;
     }
 }

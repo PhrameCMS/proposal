@@ -9,7 +9,9 @@ use DateTimeInterface;
 use DateTimeZone;
 use JsonSerializable;
 use PHPUnit\Framework\TestCase;
+use PhrameCms\Core\Contract\ClientErrorExceptionInterface;
 use PhrameCms\Core\Contract\DisplayableInterface;
+use PhrameCms\Core\Exception\DomainErrorCategory;
 use PhrameCms\Core\Security\ActorType;
 use PhrameCms\Proposal\Exception\InvalidProposalStateException;
 use PhrameCms\Proposal\Exception\ProposalConflictException;
@@ -255,6 +257,8 @@ final class ProposalTest extends TestCase
     public function testExceptionsCarryDomainMetadata(): void
     {
         $notFound = ProposalNotFoundException::forId('prop_missing');
+        self::assertInstanceOf(ClientErrorExceptionInterface::class, $notFound);
+        self::assertSame(DomainErrorCategory::NotFound, $notFound->errorCategory());
         self::assertSame('prop_missing', $notFound->proposalId);
         self::assertSame('Proposal "prop_missing" was not found.', $notFound->getMessage());
 
@@ -264,6 +268,8 @@ final class ProposalTest extends TestCase
             actualBeforeHash: 'sha256:bbb',
             freshDiff: ['changed' => true],
         );
+        self::assertInstanceOf(ClientErrorExceptionInterface::class, $conflict);
+        self::assertSame(DomainErrorCategory::Conflict, $conflict->errorCategory());
         self::assertSame('prop_1', $conflict->proposalId);
         self::assertSame('sha256:aaa', $conflict->expectedBeforeHash);
         self::assertSame('sha256:bbb', $conflict->actualBeforeHash);
@@ -288,12 +294,16 @@ final class ProposalTest extends TestCase
             ProposalStatus::Approved,
             'reject',
         );
+        self::assertInstanceOf(ClientErrorExceptionInterface::class, $invalidState);
+        self::assertSame(DomainErrorCategory::InvalidState, $invalidState->errorCategory());
         self::assertSame('prop_3', $invalidState->proposalId);
         self::assertSame(ProposalStatus::Approved, $invalidState->currentStatus);
         self::assertSame(
             'Cannot reject proposal "prop_3" because its status is "approved" (expected "pending").',
             $invalidState->getMessage(),
         );
+
+        self::assertFalse(is_subclass_of(ProposalException::class, ClientErrorExceptionInterface::class));
     }
 
     private function createProposal(
