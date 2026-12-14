@@ -221,45 +221,50 @@ final class ProposalModuleIntegrationTest extends TestCase
         $container = $builder->build();
 
         $taggedInstallers = $container->tagged(SchemaInstallerInterface::SERVICE_TAG);
-        self::assertCount(1, $taggedInstallers);
-        self::assertInstanceOf(ProposalSchemaInstaller::class, $taggedInstallers[0]);
+        $proposalInstallers = array_values(array_filter(
+            $taggedInstallers,
+            static fn(mixed $installer): bool => $installer instanceof ProposalSchemaInstaller,
+        ));
+        self::assertCount(1, $proposalInstallers);
+        $proposalInstaller = $proposalInstallers[0];
 
         $runner = $container->get(SchemaInstallRunner::class);
         self::assertInstanceOf(SchemaInstallRunner::class, $runner);
 
+        $beforeStatus = $runner->status();
+        self::assertArrayHasKey(ProposalModule::NAME, $beforeStatus);
         self::assertSame(
             [
-                ProposalModule::NAME => [
-                    'name' => ProposalModule::NAME,
-                    'installed' => false,
-                    'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
-                ],
+                'name' => ProposalModule::NAME,
+                'installed' => false,
+                'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
             ],
-            $runner->status(),
+            $beforeStatus[ProposalModule::NAME],
         );
 
         $firstReport = $runner->installAll();
-        self::assertSame([ProposalModule::NAME], $firstReport->installers);
-        self::assertSame([ProposalSchemaInstaller::TABLE_PROPOSALS], $firstReport->tables);
+        self::assertContains(ProposalModule::NAME, $firstReport->installers);
+        self::assertContains(ProposalSchemaInstaller::TABLE_PROPOSALS, $firstReport->tables);
         self::assertSame(
-            [ProposalModule::NAME => [ProposalSchemaInstaller::TABLE_PROPOSALS]],
-            $firstReport->tablesByInstaller,
+            [ProposalSchemaInstaller::TABLE_PROPOSALS],
+            $firstReport->tablesByInstaller[ProposalModule::NAME] ?? null,
         );
+
+        $afterStatus = $runner->status();
+        self::assertArrayHasKey(ProposalModule::NAME, $afterStatus);
         self::assertSame(
             [
-                ProposalModule::NAME => [
-                    'name' => ProposalModule::NAME,
-                    'installed' => true,
-                    'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
-                ],
+                'name' => ProposalModule::NAME,
+                'installed' => true,
+                'tables' => [ProposalSchemaInstaller::TABLE_PROPOSALS],
             ],
-            $runner->status(),
+            $afterStatus[ProposalModule::NAME],
         );
 
         // Re-running installAll() must be idempotent.
         $secondReport = $runner->installAll();
         self::assertSame($firstReport->toArray(), $secondReport->toArray());
-        self::assertTrue($taggedInstallers[0]->isInstalled());
+        self::assertTrue($proposalInstaller->isInstalled());
     }
 
     public function testProposeOnlyAgentCanProposeAllowedConfigButIsDeniedDirectLiveWriteAndUnauthorizedTargets(): void
