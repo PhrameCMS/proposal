@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace PhrameCms\Proposal\Exception;
 
+use PhrameCms\Core\Contract\ClientErrorExceptionInterface;
+use PhrameCms\Core\Exception\DomainErrorCategory;
 use PhrameCms\Proposal\Model\ProposalStatus;
 use Throwable;
 
-class InvalidProposalStateException extends ProposalException
+class InvalidProposalStateException extends ProposalException implements ClientErrorExceptionInterface
 {
     public function __construct(
         string $message = '',
@@ -39,5 +41,10 @@ class InvalidProposalStateException extends ProposalException
             $proposalId,
             $currentStatus,
         );
+    }
+
+    public function errorCategory(): DomainErrorCategory
+    {
+        return DomainErrorCategory::InvalidState;
     }
 }
