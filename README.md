@@ -49,7 +49,7 @@ $registry = $kernel->container()->get(OperationRegistry::class);
 $repository = $kernel->container()->get(ProposalRepositoryInterface::class);
 ```
 
-`ProposalModule::register()` registers `ProposalSchemaInstaller`, `DatabaseProposalRepository` (aliased to `ProposalRepositoryInterface`), and all six `proposal.*` operations (`OperationRegistry::OPERATION_TAG`). `ProposalModule::boot()` ensures the `phrame_proposals` schema is installed.
+`ProposalModule::register()` registers `ProposalSchemaInstaller`, `DatabaseProposalRepository` (aliased to `ProposalRepositoryInterface`), and the `proposal.*` operations (`OperationRegistry::OPERATION_TAG`). `ProposalModule::boot()` ensures the `phrame_proposals` schema is installed.
 
 > **Note**: Executing operations through `OperationBus` also requires a module that binds `PhrameCms\Core\Contract\PolicyEnforcerInterface` (such as `PhrameCms\User\UserModule`), because `Kernel` intentionally leaves policy enforcement unbound to fail closed by default.
 
