@@ -5,7 +5,7 @@
 - Universal staging for any mutating, dry-run-capable `OperationBus` operation (content, schemas, site config)
 - `propose.<permission>` least-privilege scope model so AI agents can propose validated diffs without holding live write permissions
 - Optimistic concurrency (`beforeHash` drift detection) before applying approved proposals live
-- 6 `OperationInterface` operations: `proposal.create`, `proposal.list`, `proposal.get`, `proposal.approve`, `proposal.reject`, `proposal.cancel`
+- `OperationInterface` operations: `proposal.create`, `proposal.list`, `proposal.get`, `proposal.approve`, `proposal.reject`, `proposal.cancel`
 - Database persistence in `phrame_proposals` via `PhrameCms\Database\Contract\ConnectionInterface`
 
 ## Architecture & Strict Boundaries
